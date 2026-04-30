@@ -1,0 +1,102 @@
+package com.vendora.exception;
+
+import lombok.Getter;
+
+@Getter
+public enum MessageType {
+
+    // Auth
+    REFRESH_TOKEN_IS_EXPIRED("1009", "Refresh token is expired or revoked, please login the system again."),
+    USER_NOT_FOUND("1001", "With this ID user not found"),
+    USER_NOT_FOUND_BY_EMAIL("1002", "With this email user not found"),
+    EMAIL_ALREADY_EXISTS("1008", "This email already registered in the system."),
+    REFRESH_TOKEN_NOT_FOUND("1003", "Refresh token not found."),
+    INVALID_EMAIL_OR_PASSWORD("1004", "Password or Email is incorrect. Please check the authentication information."),
+    ACCOUNT_IS_NOT_VERIFIED("1005", "Your account is not verified yet please verify your account before login."),
+    SAME_PASSWORD("1006", "Your new password must not be the same as the old password."),
+    UNAUTHORIZED("1007", "You do not have the authority to perform this function."),
+
+    // VerificationToken
+    INVALID_VERIFICATION_TOKEN("1007", "Invalid verification token!"),
+    TOKEN_HAS_EXPIRED("1008", "Token has expired!"),
+    TOKEN_HAS_ALREADY_BEEN_USED("1009", "Token has already been used."),
+
+    // Corporate Upgrade Request
+    UPGRADE_ALREADY_REQUESTED("1008", "You already have a request in pending status."),
+    UPGRADE_REQUEST_NOT_FOUND("1009", "The user's request for a corporate account could not be found."),
+    UPGRADE_REQUEST_NOT_FOUND_BY_ID("1010", "The user's request for a corporate account could not be found with this ID."),
+    UPGRADE_REQUEST_NOT_FOUND_BY_EMAIL("1011", "The user's request for a corporate account could not be found with this email."),
+    NOT_PENDING_REQUEST("1012", "Only requests with a pending status can be evaluated"),
+
+    // Customer Profile
+    PROFILE_NOT_FOUND("1013", "User profile not found. Please update your profile information."),
+    CAN_NOT_DOWN_GRADE("1014", "You can not downgrade your package"),
+
+    // Address
+    ADDRESS_NOT_FOUND("1015", "Address not found for this user!"),
+    ADDRESS_USER_MISMATCH("1016", "This address is not your address, you can not select that address for delivery address"),
+
+    // Category
+    CATEGORY_NOT_FOUND("2001", "Selected category not found."),
+    PARENT_NOT_FOUND("2006", "No selected parent category was found!"),
+    CHILD_CAT_EXISTS("2004", "This category has children categories, first delete these!"),
+
+    // Product
+    PRODUCT_NOT_FOUND("3001", "Product not found!"),
+    SKU_ALREADY_EXISTS("3005", "This SKU is already exists! Please change the SKU value for this product."),
+    UNAUTHORIZED_TRANSACTION("3007", "This product does not belong in your store!"),
+    INSUFFICIENT_STOCK("3008", "This product is out of stock!"),
+
+    // Store
+    STORE_NOT_FOUND("4001", "Store not found!"),
+    OWNER_NOT_FOUND("4002", "The owner of this store could not be found."),
+    STORE_CORPORATE_AUTH("4003", "Only Corporate users can create a store!"),
+    STORE_OWNER_MISMATCH("4004", "You are not owner of this store!"),
+
+    // Cart
+    ITEM_NOT_FOUND("5001", "Item not found in this cart."),
+    CART_IS_EMPTY("5002", "The current cart is empty!"),
+
+    // Order
+    ORDER_NOT_FOUND("6001", "Order not found!"),
+    ORDER_CANNOT_BE_CANCELLED("6002", "This order can not be cancelled"),
+    ORDER_ALREADY_CANCELLED("6003", "Order is already cancelled"),
+    ORDER_ITEM_NOT_FOUND("6004", "Order item not found in this order"),
+
+    // Payment
+    PAYMENT_ALREADY_COMPLETED("7001", "Payment is already completed"),
+    NO_PAYMENT_FOUND_FOR_THIS_ORDER("7002", "No payment found for this order"),
+    NO_PAYMENT_FOUND("7003", "No payment found for this order"),
+    PAYMENT_ALREADY_EXISTS("7004", "Payment for this order is already exists!"),
+    PAYMENT_FAILED("7005", "ERROR: Payment failed for this order."),
+
+    // Shipment
+    SHIPMENT_NOT_FOUND_FOR_TR_NUM("8001", "Shipment not found for this tracking number"),
+    SHIPMENT_NOT_FOUND("8002", "Shipment not found!"),
+    SHIPMENT_NOT_FOUND_FOR_ORDER_ID("8006","Not shipment found for this order number"),
+    SHIPMENT_FOR_NOT_CHILD_ORDER("8003", "The order creation process must be done via the Child Order, not the Master Order."),
+    ORDER_NOT_PAID("8004", "Only orders with confirmed payment can be shipped!"),
+    SHIPMENT_TRACK_NOT_FOUND("8005", "Shipment track id not found!"),
+    SHIPMENT_CAN_NOT_CANCEL("8007", "Orders that have been dispatched or delivered cannot be cancelled. The return process must be initiated."),
+
+    // Review
+    REVIEW_NOT_FOUND("9001", "Review not found!"),
+    REVIEW_OWNER_IS_DIFFERENT("9002", "You are able to delete just your own reviews"),
+    USER_ALREADY_REVIEWED_PRODUCT("9003", "You already reviewed this product."),
+    CAN_NOT_REVIEW_THIS_PRODUCT("9004", "To be able to review this product, you must have purchased and received it."),
+
+    // Chat History
+    CHAT_NOT_FOUND("9501", "Chat history not found!"),
+
+    // General
+    GENERAL_EXCEPTION("9999", "A general error occur.");
+
+    final String code;
+
+    final String message;
+
+    MessageType(String code, String message) {
+        this.code = code;
+        this.message = message;
+    }
+}
