@@ -1,3 +1,30 @@
+# Secrets
 .env
+.env.*
+
+# Build output (Docker içinde yeniden build edilir)
 target/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# CI/CD & Docker config
+.github/
+docker-compose*.yml
+Dockerfile
+
+# Maven wrapper (Dockerfile doğrudan mvn kullanır)
+mvnw
+mvnw.cmd
+.mvn/
+
+# Docs
 *.md
+HELP.md

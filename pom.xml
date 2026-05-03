@@ -11,7 +11,7 @@
 	<groupId>com.furkan</groupId>
 	<artifactId>vendora-backend</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>ecommerce-backend</name>
+	<name>vendora-backend</name>
 	<description>Backend for E-commerce Analytics Platform</description>
 	<url/>
 	<licenses>

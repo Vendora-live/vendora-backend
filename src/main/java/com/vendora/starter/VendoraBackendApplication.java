@@ -17,7 +17,7 @@ import java.util.TimeZone;
 @EntityScan(basePackages = "com.vendora.entities")
 @EnableScheduling
 @EnableAsync
-public class 	EcommerceBackendApplication {
+public class VendoraBackendApplication {
 
 	@PostConstruct
 	public void init() {
@@ -25,7 +25,7 @@ public class 	EcommerceBackendApplication {
 	}
 
 	public static void main(String[] args) {
-		SpringApplication.run(EcommerceBackendApplication.class, args);
+		SpringApplication.run(VendoraBackendApplication.class, args);
 	}
 
 	@Bean
