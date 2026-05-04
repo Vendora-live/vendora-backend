@@ -1,10 +1,14 @@
 package com.vendora.repositories;
 
 import com.vendora.entities.CorporateUpdateRequest;
+import com.vendora.entities.User;
 import com.vendora.enums.CorporateUpdateRequestStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -19,4 +23,8 @@ public interface CorporateUpdateRequestRepository extends JpaRepository<Corporat
     boolean existsByUserIdAndStatus(Long userId, CorporateUpdateRequestStatus status);
 
     Optional<CorporateUpdateRequest> findByUserEmail(String email);
+
+    @Modifying
+    @Query("DELETE FROM CorporateUpdateRequest c WHERE c.user = :user")
+    void deleteAllByUser(@Param("user") User user);
 }

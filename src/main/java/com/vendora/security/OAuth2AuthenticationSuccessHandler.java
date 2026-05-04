@@ -6,6 +6,7 @@ import com.vendora.repositories.RefreshTokenRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
@@ -23,6 +24,9 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
     private final JwtService jwtService;
     private final RefreshTokenRepository refreshTokenRepository;
 
+    @Value("${app.mail.base-url:http://localhost:4200}")
+    private String frontendUrl;
+
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
                                         Authentication authentication) throws IOException {
@@ -37,9 +41,10 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
         refreshToken.setExpiresAt(jwtService.getRefreshTokenExpiry());
         refreshTokenRepository.save(refreshToken);
 
+        boolean isSecure = frontendUrl.startsWith("https");
         ResponseCookie cookie = ResponseCookie.from("refresh_token", refreshToken.getToken())
                 .httpOnly(true)
-                .secure(false)   // set true in production
+                .secure(isSecure)
                 .sameSite("Lax") // Lax is required for cross-site OAuth2 redirects
                 .path("/")
                 .maxAge(Duration.ofDays(3))
@@ -49,6 +54,6 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
         String accessToken = jwtService.generateAccessToken(user);
         String role = user.getRoleType().name();
 
-        response.sendRedirect("http://localhost:4200/oauth2/callback?token=" + accessToken + "&role=" + role);
+        response.sendRedirect(frontendUrl + "/oauth2/callback?token=" + accessToken + "&role=" + role);
     }
 }

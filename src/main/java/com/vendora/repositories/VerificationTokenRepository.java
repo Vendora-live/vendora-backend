@@ -23,4 +23,8 @@ public interface VerificationTokenRepository extends JpaRepository<VerificationT
     void invalidateAllByUserAndTokenType(@Param("user")User user,
                                          @Param("tokenType") TokenType tokenType,
                                          @Param("now")LocalDateTime now);
+
+    @Modifying
+    @Query("DELETE FROM VerificationToken v WHERE v.user = :user")
+    void deleteAllByUser(@Param("user") User user);
 }

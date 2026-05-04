@@ -37,10 +37,10 @@ public class EmailServiceImpl implements IEmailService {
     @PostConstruct
     public void loadLogo() {
         try {
-            ClassPathResource resource = new ClassPathResource("static/logo.webp");
+            ClassPathResource resource = new ClassPathResource("static/logo.png");
             byte[] bytes = resource.getInputStream().readAllBytes();
             String base64 = Base64.getEncoder().encodeToString(bytes);
-            logoDataUri = "data:image/webp;base64," + base64;
+            logoDataUri = "data:image/png;base64," + base64;
         } catch (Exception e) {
             log.warn("Logo could not be loaded: {}", e.getMessage());
             logoDataUri = "";

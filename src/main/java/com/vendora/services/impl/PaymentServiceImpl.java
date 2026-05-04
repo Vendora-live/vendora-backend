@@ -74,6 +74,11 @@ public class PaymentServiceImpl implements IPaymentService {
                 .setCancelUrl("http://localhost:4200/individual/orders?payment=cancel&orderId=" + order.getId())
                 .setCustomerEmail(order.getUser().getEmail())
                 .putMetadata("orderId", order.getId().toString())
+                .setPaymentIntentData(
+                        SessionCreateParams.PaymentIntentData.builder()
+                                .putMetadata("orderId", order.getId().toString())
+                                .build()
+                )
                 .addLineItem(
                         SessionCreateParams.LineItem.builder()
                                 .setQuantity(1L)
@@ -263,24 +268,26 @@ public class PaymentServiceImpl implements IPaymentService {
             Stripe.apiKey = stripeSecretKey;
             Event event = Webhook.constructEvent(payload, sigHeader, stripeWebhookSecret);
 
-            if ("checkout.session.completed".equals(event.getType())) {
-                StripeObject stripeObject = event.getData().getObject();
-
-                if (stripeObject instanceof Session session) {
-                    String orderIdStr = session.getMetadata().get("orderId");
-                    if (orderIdStr != null) {
-                        updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.SUCCESS, session.getId());
+            switch (event.getType()) {
+                case "checkout.session.completed" -> {
+                    if (event.getData().getObject() instanceof Session session) {
+                        String orderIdStr = session.getMetadata().get("orderId");
+                        if (orderIdStr != null) {
+                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.SUCCESS, session.getId());
+                        }
                     }
                 }
-            }
-
-            if ("checkout.session.expired".equals(event.getType())) {
-                StripeObject stripeObject = event.getData().getObject();
-                if (stripeObject instanceof Session session) {
-                    String orderIdStr = session.getMetadata().get("orderId");
-                    if (orderIdStr != null) {
-                        updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.FAILED, session.getId());
+                case "checkout.session.expired" -> {
+                    if (event.getData().getObject() instanceof Session session) {
+                        String orderIdStr = session.getMetadata().get("orderId");
+                        if (orderIdStr != null) {
+                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.FAILED, session.getId());
+                        }
                     }
+                }
+                case "payment_intent.payment_failed" -> {
+                    // Kart reddedildi/hata oluştu — session hâlâ açık, kullanıcı tekrar deneyebilir.
+                    // Status FAILED'a çekilmez; checkout.session.expired bunu halleder.
                 }
             }
         } catch (Exception e) {

@@ -7,7 +7,7 @@ import com.vendora.enums.RoleType;
 import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
-import com.vendora.repositories.UserRepository;
+import com.vendora.repositories.*;
 import com.vendora.services.IAuditLogService;
 import com.vendora.services.IUserService;
 import com.vendora.utils.PagerUtil;
@@ -29,6 +29,14 @@ public class UserServiceImpl implements IUserService {
 
     private final UserRepository userRepository;
     private final IAuditLogService auditLogService;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final VerificationTokenRepository verificationTokenRepository;
+    private final CorporateUpdateRequestRepository corporateUpdateRequestRepository;
+    private final ReviewRepository reviewRepository;
+    private final PaymentRepository paymentRepository;
+    private final ShipmentRepository shipmentRepository;
+    private final OrderRepository orderRepository;
+    private final AddressRepository addressRepository;
 
     private Long currentAdminId() {
         Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
@@ -130,6 +138,29 @@ public class UserServiceImpl implements IUserService {
                     "Deleted user id=" + id + " email=" + user.getEmail());
         }
 
+        // Tokens
+        refreshTokenRepository.deleteAllByUser(user);
+        verificationTokenRepository.deleteAllByUser(user);
+
+        // Corporate requests
+        corporateUpdateRequestRepository.deleteAllByUser(user);
+
+        // Reviews
+        reviewRepository.deleteAllByUserId(id);
+
+        // Payments & Shipments (reference orders — must go before orders)
+        paymentRepository.deleteAllByUserId(id);
+        shipmentRepository.deleteAllByUserId(id);
+
+        // Order items → sub-orders → parent orders
+        orderRepository.deleteOrderItemsByUserId(id);
+        orderRepository.deleteSubOrdersByUserId(id);
+        orderRepository.deleteAllByUserId(id);
+
+        // Addresses (after orders, since orders hold address FK)
+        addressRepository.deleteAllByUserId(id);
+
+        // User — cascades Store, Cart, CustomerProfile
         userRepository.delete(user);
     }
 }
