@@ -106,6 +106,23 @@ public class UserServiceImpl implements IUserService {
     }
 
     @Override
+    public RestPageableEntity<DtoUser> searchUsersByEmail(String email, RestPageableRequest request) {
+        if (request.getColumnName() == null || request.getColumnName().isEmpty()) {
+            request.setColumnName("id");
+            request.setAsc(false);
+        }
+
+        Pageable pageable = PagerUtil.toPageable(request);
+        Page<User> userPage = userRepository.findAllByEmailContainingIgnoreCase(email, pageable);
+
+        List<DtoUser> dtoList = userPage.getContent().stream()
+                .map(this::dtoTransformation)
+                .toList();
+
+        return PagerUtil.toPageableResponse(userPage, dtoList);
+    }
+
+    @Override
     @Transactional
     public DtoUser updateUserById(Long id, DtoUserRequest input) {
         User user = userRepository.findById(id)

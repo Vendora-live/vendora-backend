@@ -16,6 +16,8 @@ public interface IUserService {
 
     RestPageableEntity<DtoUser> findAllUsersByRole(RoleType role, RestPageableRequest request);
 
+    RestPageableEntity<DtoUser> searchUsersByEmail(String email, RestPageableRequest request);
+
     DtoUser updateUserById(Long id, DtoUserRequest input);
 
     void deleteUserById(Long id);

@@ -48,6 +48,13 @@ public class RestUserControllerImpl extends RestBaseController implements IRestU
         return ok(userService.findAllUsersByRole(role, request));
     }
 
+    @GetMapping("/search")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Override
+    public RootEntity<RestPageableEntity<DtoUser>> searchUsersByEmail(@RequestParam String email, @ModelAttribute RestPageableRequest request) {
+        return ok(userService.searchUsersByEmail(email, request));
+    }
+
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     @Override
