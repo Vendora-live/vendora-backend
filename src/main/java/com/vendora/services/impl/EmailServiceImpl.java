@@ -86,7 +86,7 @@ public class EmailServiceImpl implements IEmailService {
                 + "<tr><td class=\"body-content\">" + content + "</td></tr>"
                 + "<tr><td class=\"footer-content\">"
                 + "<p style=\"color:#9ca3af;font-size:12px;margin:0 0 4px;\">This email was sent automatically. Please do not reply.</p>"
-                + "<p style=\"color:#d1d5db;font-size:11px;margin:0;\">&#169; 2026 ShopFlow. All rights reserved.</p>"
+                + "<p style=\"color:#d1d5db;font-size:11px;margin:0;\">&#169; 2026 Vendora. All rights reserved.</p>"
                 + "</td></tr>"
                 + "</table>"
                 + "</div></body></html>";
@@ -191,7 +191,7 @@ public class EmailServiceImpl implements IEmailService {
                 "#f5f3ff", "#4f46e5", "#374151")
                 + "<p style=\"color:#9ca3af;font-size:13px;margin:16px 0 0;\">This link expires in <b>24 hours</b>. "
                 + "If you didn't create an account, you can safely ignore this email.</p>";
-        send(toEmail, "Verify your ShopFlow account", buildBase(content));
+        send(toEmail, "Verify your Vendora account", buildBase(content));
     }
 
     @Override
@@ -208,13 +208,13 @@ public class EmailServiceImpl implements IEmailService {
                 "#fff7ed", "#f97316", "#92400e")
                 + "<p style=\"color:#9ca3af;font-size:13px;margin:16px 0 0;\">This link expires in <b>15 minutes</b>. "
                 + "If you didn't request a password reset, please ignore this email.</p>";
-        send(toEmail, "Password Reset Request - ShopFlow", buildBase(content));
+        send(toEmail, "Password Reset Request - Vendora", buildBase(content));
     }
 
     @Override
     @Async
     public void sendWelcomeEmail(String toEmail) {
-        String content = "<h2 style=\"color:#111827;margin:0 0 8px;font-size:22px;\">Welcome to ShopFlow! &#127881;</h2>"
+        String content = "<h2 style=\"color:#111827;margin:0 0 8px;font-size:22px;\">Welcome to Vendora! &#127881;</h2>"
                 + "<p style=\"color:#6b7280;font-size:15px;line-height:1.7;margin:0;\">Your account is ready. "
                 + "Start exploring thousands of products from verified stores.</p>"
                 + buildDivider()
@@ -239,7 +239,7 @@ public class EmailServiceImpl implements IEmailService {
                 + "</td>"
                 + "</tr>"
                 + "</table>";
-        send(toEmail, "Welcome to ShopFlow!", buildBase(content));
+        send(toEmail, "Welcome to Vendora!", buildBase(content));
     }
 
     // ─── ORDER EMAILS ─────────────────────────────────────────────────────────
@@ -261,7 +261,7 @@ public class EmailServiceImpl implements IEmailService {
                 + buildDivider()
                 + buildAlert("&#128666; We will notify you when your order is shipped with tracking information.",
                 "#f0fdf4", "#22c55e", "#166534");
-        send(toEmail, "Order Confirmed #" + orderNumber + " - ShopFlow", buildBase(content));
+        send(toEmail, "Order Confirmed #" + orderNumber + " - Vendora", buildBase(content));
     }
 
     @Override
@@ -274,7 +274,7 @@ public class EmailServiceImpl implements IEmailService {
                 + buildAlert("Reason: " + reason, "#fef2f2", "#ef4444", "#991b1b")
                 + buildAlert("If you paid for this order, a refund will be processed within 3-5 business days.",
                 "#eff6ff", "#3b82f6", "#1e40af");
-        send(toEmail, "Order Cancelled #" + orderNumber + " - ShopFlow", buildBase(content));
+        send(toEmail, "Order Cancelled #" + orderNumber + " - Vendora", buildBase(content));
     }
 
     // ─── SHIPMENT EMAILS ──────────────────────────────────────────────────────
@@ -296,7 +296,7 @@ public class EmailServiceImpl implements IEmailService {
                 + buildDivider()
                 + buildAlert("You can track your shipment using the tracking number above on the cargo firm's website.",
                 "#f0fdf4", "#22c55e", "#166534");
-        send(toEmail, "Your Order Has Shipped! #" + orderNumber + " - ShopFlow", buildBase(content));
+        send(toEmail, "Your Order Has Shipped! #" + orderNumber + " - Vendora", buildBase(content));
     }
 
     @Override
@@ -311,7 +311,7 @@ public class EmailServiceImpl implements IEmailService {
                 + buildDivider()
                 + buildAlert("If you have any issues with your order, please contact our support team.",
                 "#eff6ff", "#3b82f6", "#1e40af");
-        send(toEmail, "Order Delivered #" + orderNumber + " - ShopFlow", buildBase(content));
+        send(toEmail, "Order Delivered #" + orderNumber + " - Vendora", buildBase(content));
     }
 
     // ─── STORE EMAILS ─────────────────────────────────────────────────────────
@@ -328,6 +328,6 @@ public class EmailServiceImpl implements IEmailService {
                 + buildOrderItemsTable(items)
                 + buildDivider()
                 + buildButton(baseUrl + "/corporate/orders", "Process Order", "#4f46e5");
-        send(storeEmail, "New Order #" + orderNumber + " - ShopFlow", buildBase(content));
+        send(storeEmail, "New Order #" + orderNumber + " - Vendora", buildBase(content));
     }
 }

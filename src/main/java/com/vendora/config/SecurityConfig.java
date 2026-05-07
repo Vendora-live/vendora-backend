@@ -60,6 +60,9 @@ public class SecurityConfig {
                         // user
                         .requestMatchers(HttpMethod.DELETE, "/api/users/**").hasRole("ADMIN")
 
+                        // static resources
+                        .requestMatchers("/logo.png").permitAll()
+
                         // swagger
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
