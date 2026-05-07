@@ -1,29 +1,27 @@
 package com.vendora.services.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vendora.entities.OrderItem;
 import com.vendora.services.IEmailService;
-import jakarta.annotation.PostConstruct;
-import jakarta.mail.MessagingException;
-import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
-import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class EmailServiceImpl implements IEmailService {
-
-    private final JavaMailSender mailSender;
 
     @Value("${app.mail.from}")
     private String fromEmail;
@@ -31,28 +29,20 @@ public class EmailServiceImpl implements IEmailService {
     @Value("${app.mail.base-url}")
     private String baseUrl;
 
-    private String logoDataUri = "";
+    @Value("${app.resend.api-key}")
+    private String mailApiKey;
 
-    // Logo dosyasını uygulama başlarken bir kez okuyup base64'e çevir
-    @PostConstruct
-    public void loadLogo() {
-        try {
-            ClassPathResource resource = new ClassPathResource("static/logo.png");
-            byte[] bytes = resource.getInputStream().readAllBytes();
-            String base64 = Base64.getEncoder().encodeToString(bytes);
-            logoDataUri = "data:image/png;base64," + base64;
-        } catch (Exception e) {
-            log.warn("Logo could not be loaded: {}", e.getMessage());
-            logoDataUri = "";
-        }
-    }
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
 
     // ─── CORE HTML BUILDERS ───────────────────────────────────────────────────
 
     private String buildBase(String content) {
-        String logoHtml = logoDataUri.isEmpty()
-                ? "<h2 style=\"color:#4f46e5;margin:0;font-size:22px;font-weight:800;\">ShopFlow</h2>"
-                : "<img src=\"" + logoDataUri + "\" alt=\"ShopFlow\" style=\"height:48px;width:auto;\" />";
+        String logoHtml = "<a href=\"" + baseUrl + "\">"
+                + "<img src=\"https://api.vendora.live/logo.png\" alt=\"Vendora\" style=\"height:48px;width:auto;\" />"
+                + "</a>";
 
         return "<!DOCTYPE html>"
                 + "<html lang=\"en\"><head><meta charset=\"UTF-8\">"
@@ -161,14 +151,25 @@ public class EmailServiceImpl implements IEmailService {
 
     private void send(String to, String subject, String html) {
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromEmail);
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(html, true);
-            mailSender.send(message);
-        } catch (MessagingException e) {
+            String url = "https://api.resend.com/emails";
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", "Bearer " + mailApiKey);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+
+            Map<String, Object> bodyMap = new HashMap<>();
+            bodyMap.put("from", fromEmail);
+            bodyMap.put("to", List.of(to));
+            bodyMap.put("subject", subject);
+            bodyMap.put("html", html);
+
+            String body = objectMapper.writeValueAsString(bodyMap);
+
+            HttpEntity<String> entity = new HttpEntity<>(body, headers);
+            restTemplate.postForEntity(url, entity, String.class);
+
+        } catch (Exception e) {
+            log.error("Failed to send email to {}: {}", to, e.getMessage(), e);
             throw new RuntimeException("Failed to send email to: " + to, e);
         }
     }
