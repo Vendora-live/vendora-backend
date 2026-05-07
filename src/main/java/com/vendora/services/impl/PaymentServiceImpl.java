@@ -56,6 +56,9 @@ public class PaymentServiceImpl implements IPaymentService {
     @Value("${stripe.webhook.secret}")
     private String stripeWebhookSecret;
 
+    @Value("${app.frontend.base-url}")
+    private String frontendBaseUrl;
+
     private DtoPayment dtoConverter(Payment payment) {
         DtoPayment dto = new DtoPayment();
         BeanUtils.copyProperties(payment, dto);
@@ -70,8 +73,8 @@ public class PaymentServiceImpl implements IPaymentService {
 
         SessionCreateParams params = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
-                .setSuccessUrl("http://localhost:4200/individual/orders?payment=success&orderId=" + order.getId())
-                .setCancelUrl("http://localhost:4200/individual/orders?payment=cancel&orderId=" + order.getId())
+                .setSuccessUrl(frontendBaseUrl + "/individual/orders?payment=success&orderId=" + order.getId())
+                .setCancelUrl(frontendBaseUrl + "/individual/orders?payment=cancel&orderId=" + order.getId())
                 .setCustomerEmail(order.getUser().getEmail())
                 .putMetadata("orderId", order.getId().toString())
                 .setPaymentIntentData(
