@@ -30,6 +30,9 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
     @Value("${app.mail.base-url:http://localhost:4200}")
     private String frontendUrl;
 
+    @Value("${app.cookie.domain:}")
+    private String cookieDomain;
+
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
                                         Authentication authentication) throws IOException {
@@ -47,27 +50,20 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
         boolean isSecure = frontendUrl.startsWith("https");
         String accessToken = jwtService.generateAccessToken(user);
 
-        // access_token — HttpOnly
-        ResponseCookie accessCookie = ResponseCookie.from("access_token", accessToken)
+        ResponseCookie accessCookie = cookie("access_token", accessToken, isSecure)
                 .httpOnly(true)
-                .secure(isSecure)
-                .sameSite("Lax")
                 .path("/")
                 .maxAge(Duration.ofMinutes(15))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, accessCookie.toString());
 
-        // refresh_token — HttpOnly, restricted path
-        ResponseCookie refreshCookie = ResponseCookie.from("refresh_token", refreshToken.getToken())
+        ResponseCookie refreshCookie = cookie("refresh_token", refreshToken.getToken(), isSecure)
                 .httpOnly(true)
-                .secure(isSecure)
-                .sameSite("Lax")
                 .path("/api/auth/refresh")
                 .maxAge(Duration.ofDays(7))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
 
-        // user_meta — readable by JS, contains role/prefs
         Long storeId = null;
         if (user.getRoleType() == RoleType.CORPORATE && user.getStore() != null) {
             storeId = user.getStore().getId();
@@ -79,16 +75,23 @@ public class OAuth2AuthenticationSuccessHandler implements AuthenticationSuccess
                 user.getPreferredTheme(), user.getPreferredLanguage(), storeIdPart
         );
         String encoded = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
-        ResponseCookie metaCookie = ResponseCookie.from("user_meta", encoded)
+        ResponseCookie metaCookie = cookie("user_meta", encoded, isSecure)
                 .httpOnly(false)
-                .secure(isSecure)
-                .sameSite("Lax")
                 .path("/")
                 .maxAge(Duration.ofDays(30))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, metaCookie.toString());
 
-        // No token in URL — just signal success and role for navigation
         response.sendRedirect(frontendUrl + "/oauth2/callback?loginSuccess=true&role=" + user.getRoleType().name());
+    }
+
+    private ResponseCookie.ResponseCookieBuilder cookie(String name, String value, boolean secure) {
+        ResponseCookie.ResponseCookieBuilder b = ResponseCookie.from(name, value)
+                .secure(secure)
+                .sameSite("Lax");
+        if (!cookieDomain.isBlank()) {
+            b.domain(cookieDomain);
+        }
+        return b;
     }
 }
