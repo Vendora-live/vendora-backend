@@ -11,13 +11,13 @@ import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.*;
+import com.vendora.mapper.ReviewMapper;
 import com.vendora.services.IReviewService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -33,6 +33,7 @@ public class ReviewServiceImpl implements IReviewService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final ReviewMapper reviewMapper;
 
     @Override
     @Transactional
@@ -67,7 +68,7 @@ public class ReviewServiceImpl implements IReviewService {
         review.setUpdatedAt(LocalDateTime.now());
 
         Review savedReview = reviewRepository.save(review);
-        return dtoConverter(savedReview);
+        return reviewMapper.toDto(savedReview);
     }
 
     @Override
@@ -82,7 +83,7 @@ public class ReviewServiceImpl implements IReviewService {
         Page<Review> reviewPage = reviewRepository.findByProductIdOrderByCreatedAtDesc(productId, pageable);
 
         List<DtoReview> dtoList = reviewPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(reviewMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(reviewPage, dtoList);
@@ -100,7 +101,7 @@ public class ReviewServiceImpl implements IReviewService {
         Page<Review> reviewPage = reviewRepository.findAll(pageable);
 
         List<DtoReview> dtoList = reviewPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(reviewMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(reviewPage, dtoList);
@@ -110,7 +111,7 @@ public class ReviewServiceImpl implements IReviewService {
     public DtoReview findReviewById(Long id) {
         Review review = reviewRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.REVIEW_NOT_FOUND, id.toString())));
-        return dtoConverter(review);
+        return reviewMapper.toDto(review);
     }
 
     @Override
@@ -125,7 +126,7 @@ public class ReviewServiceImpl implements IReviewService {
         Page<Review> reviewPage = reviewRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
 
         List<DtoReview> dtoList = reviewPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(reviewMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(reviewPage, dtoList);
@@ -150,7 +151,7 @@ public class ReviewServiceImpl implements IReviewService {
         Page<Review> reviewPage = reviewRepository.findReviewByStoreId(storeId, pageable);
 
         List<DtoReview> dtoList = reviewPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(reviewMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(reviewPage, dtoList);
@@ -166,7 +167,7 @@ public class ReviewServiceImpl implements IReviewService {
         review.setStarRating(request.getStarRating());
 
         review.setSentiment(calculateDefaultSentiment(request.getStarRating()));
-        return dtoConverter(reviewRepository.save(review));
+        return reviewMapper.toDto(reviewRepository.save(review));
     }
 
     @Override
@@ -198,11 +199,4 @@ public class ReviewServiceImpl implements IReviewService {
         return Sentiment.NEGATIVE;
     }
 
-    private DtoReview dtoConverter(Review review) {
-        DtoReview dto = new DtoReview();
-        BeanUtils.copyProperties(review, dto);
-        dto.setProductId(review.getProduct().getId());
-        dto.setUserId(review.getUser().getId());
-        return dto;
-    }
 }

@@ -72,7 +72,14 @@ public class AuthServiceImpl implements IAuthService {
 
         String accessToken = jwtService.generateAccessToken(user);
 
-        return new DtoAuthResponse(accessToken, refreshToken.getToken(), user.getRoleType());
+        Long storeId = null;
+        if (user.getRoleType() == RoleType.CORPORATE && user.getStore() != null) {
+            storeId = user.getStore().getId();
+        }
+
+        return new DtoAuthResponse(accessToken, refreshToken.getToken(), user.getRoleType(),
+                user.getId(), storeId, user.getEmail(),
+                user.getPreferredTheme(), user.getPreferredLanguage());
     }
 
     @Override
@@ -139,9 +146,17 @@ public class AuthServiceImpl implements IAuthService {
         stored.setReplacedBy(newRefreshToken);
         refreshTokenRepository.save(stored);
 
-        String newAccessToken = jwtService.generateAccessToken(stored.getUser());
+        User refreshedUser = stored.getUser();
+        String newAccessToken = jwtService.generateAccessToken(refreshedUser);
 
-        return new DtoAuthResponse(newAccessToken, newRefreshToken.getToken(), stored.getUser().getRoleType());
+        Long storeId = null;
+        if (refreshedUser.getRoleType() == RoleType.CORPORATE && refreshedUser.getStore() != null) {
+            storeId = refreshedUser.getStore().getId();
+        }
+
+        return new DtoAuthResponse(newAccessToken, newRefreshToken.getToken(), refreshedUser.getRoleType(),
+                refreshedUser.getId(), storeId, refreshedUser.getEmail(),
+                refreshedUser.getPreferredTheme(), refreshedUser.getPreferredLanguage());
     }
 
     @Override

@@ -2,11 +2,11 @@ package com.vendora.services.impl;
 
 import com.vendora.dto.request.DtoCartItemRequest;
 import com.vendora.dto.response.DtoCart;
-import com.vendora.dto.response.DtoCartItem;
 import com.vendora.entities.Cart;
 import com.vendora.entities.CartItem;
 import com.vendora.entities.Product;
 import com.vendora.entities.User;
+import com.vendora.mapper.CartMapper;
 import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
@@ -19,7 +19,6 @@ import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,11 +35,12 @@ public class CartServiceImpl implements ICartService {
     private final CartRepository cartRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final CartMapper cartMapper;
 
     @Override
     public DtoCart findCartByUserId(Long userId) {
         Cart cart = getCart(userId);
-        return dtoCartMapper(cart);
+        return cartMapper.toDto(cart);
     }
 
     @Override
@@ -55,7 +55,7 @@ public class CartServiceImpl implements ICartService {
         Page<Cart> cartPage = cartRepository.findAll(pageable);
 
         List<DtoCart> dtoList = cartPage.getContent().stream()
-                .map(this::dtoCartMapper)
+                .map(cartMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(cartPage, dtoList);
@@ -71,7 +71,7 @@ public class CartServiceImpl implements ICartService {
 
         calculateAndSetCartTotals(cart);
 
-        return dtoCartMapper(cartRepository.save(cart));
+        return cartMapper.toDto(cartRepository.save(cart));
     }
 
 
@@ -92,7 +92,7 @@ public class CartServiceImpl implements ICartService {
         }
 
         calculateAndSetCartTotals(cart);
-        return dtoCartMapper(cartRepository.save(cart));
+        return cartMapper.toDto(cartRepository.save(cart));
     }
 
     @Override
@@ -103,7 +103,7 @@ public class CartServiceImpl implements ICartService {
         cart.getCartItems().removeIf(item -> item.getId().equals(itemId));
 
         calculateAndSetCartTotals(cart);
-        return dtoCartMapper(cartRepository.save(cart));
+        return cartMapper.toDto(cartRepository.save(cart));
     }
 
     @Override
@@ -171,33 +171,4 @@ public class CartServiceImpl implements ICartService {
         cart.setTotalPrice(total);
     }
 
-    private DtoCart dtoCartMapper(Cart cart) {
-        DtoCart dtoCart = new DtoCart();
-        BeanUtils.copyProperties(cart, dtoCart);
-        dtoCart.setUserId(cart.getUser().getId());
-
-        int totalItems = 0;
-        for (CartItem item : cart.getCartItems()) {
-            dtoCart.getItems().add(dtoCartItemMapper(item));
-            totalItems += item.getQuantity();
-        }
-
-        dtoCart.setTotalItems(totalItems);
-        return dtoCart;
-    }
-
-    private DtoCartItem dtoCartItemMapper(CartItem cartItem) {
-        DtoCartItem dtoCartItem = new DtoCartItem();
-        BeanUtils.copyProperties(cartItem, dtoCartItem);
-
-        dtoCartItem.setProductId(cartItem.getId());
-        dtoCartItem.setProductName(cartItem.getProduct().getName());
-        dtoCartItem.setProductPrice(cartItem.getProduct().getUnitPrice());
-        dtoCartItem.setProductImageUrl(cartItem.getProduct().getImageUrl());
-
-        dtoCartItem.setTotalLinePrice(cartItem.getProduct().getUnitPrice()
-                .multiply(BigDecimal.valueOf(cartItem.getQuantity())));
-
-        return dtoCartItem;
-    }
 }

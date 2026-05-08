@@ -15,6 +15,7 @@ import com.vendora.repositories.OrderRepository;
 import com.vendora.repositories.ShipmentRepository;
 import com.vendora.repositories.UserRepository;
 import com.vendora.services.IEmailService;
+import com.vendora.mapper.ShipmentMapper;
 import com.vendora.services.IShipmentService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
@@ -37,6 +38,7 @@ public class ShipmentServiceImpl implements IShipmentService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final IEmailService emailService;
+    private final ShipmentMapper shipmentMapper;
 
     @Override
     @Transactional
@@ -75,7 +77,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         emailService.sendShipmentCreatedEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), trackingNumber, "UPS");
 
-        return dtoConverter(shipmentRepository.save(shipment));
+        return shipmentMapper.toDto(shipmentRepository.save(shipment));
     }
 
     @Override
@@ -104,14 +106,14 @@ public class ShipmentServiceImpl implements IShipmentService {
             updateMasterStatus(childOrder.getParentOrder());
         }
 
-        return dtoConverter(shipmentRepository.save(shipment));
+        return shipmentMapper.toDto(shipmentRepository.save(shipment));
     }
 
     @Override
     public DtoShipment findByTrackingNumber(String trackingNumber) {
         Shipment shipment = shipmentRepository.findByTrackingNumber(trackingNumber)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.SHIPMENT_NOT_FOUND_FOR_TR_NUM, trackingNumber)));
-        return dtoConverter(shipment);
+        return shipmentMapper.toDto(shipment);
     }
 
     @Override
@@ -142,7 +144,7 @@ public class ShipmentServiceImpl implements IShipmentService {
             updateMasterStatus(childOrder.getParentOrder());
         }
 
-        return dtoConverter(canceledShipment);
+        return shipmentMapper.toDto(canceledShipment);
     }
 
     @Override
@@ -157,7 +159,7 @@ public class ShipmentServiceImpl implements IShipmentService {
         Page<Shipment> shipmentPage = shipmentRepository.findAll(pageable);
 
         List<DtoShipment> dtoList = shipmentPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(shipmentMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(shipmentPage, dtoList);
@@ -175,7 +177,7 @@ public class ShipmentServiceImpl implements IShipmentService {
         Page<Shipment> shipmentPage = shipmentRepository.findByStoreOwnerId(userId, pageable);
 
         List<DtoShipment> dtoList = shipmentPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(shipmentMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(shipmentPage, dtoList);
@@ -188,7 +190,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         verifyShipmentAccess(shipment.getOrder(), userId);
 
-        return dtoConverter(shipment);
+        return shipmentMapper.toDto(shipment);
     }
 
     @Override
@@ -198,7 +200,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         verifyShipmentAccess(shipment.getOrder(), userId);
 
-        return dtoConverter(shipment);
+        return shipmentMapper.toDto(shipment);
     }
 
     private void verifyShipmentAccess(Order order, Long userId) {
@@ -212,16 +214,6 @@ public class ShipmentServiceImpl implements IShipmentService {
         if (!isAdmin && !isBuyer && !isSeller) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You do not have permission to view this shipping information."));
         }
-    }
-
-    private DtoShipment dtoConverter(Shipment shipment) {
-        DtoShipment dto = new DtoShipment();
-        org.springframework.beans.BeanUtils.copyProperties(shipment, dto);
-        dto.setOrderId(shipment.getOrder().getId());
-        if (shipment.getOrder() != null) {
-            dto.setDeliveryAddress(shipment.getOrder().getAddress().getFullAddress());
-        }
-        return dto;
     }
 
     private void updateMasterStatus(Order masterOrder) {

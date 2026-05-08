@@ -9,6 +9,7 @@ import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.AddressRepository;
 import com.vendora.repositories.UserRepository;
+import com.vendora.mapper.AddressMapper;
 import com.vendora.services.IAddressService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
@@ -27,6 +28,7 @@ public class AddressServiceImpl implements IAddressService {
 
     private final AddressRepository addressRepository;
     private final UserRepository userRepository;
+    private final AddressMapper addressMapper;
 
     @Override
     public DtoAddress createAddress(Long userId, DtoAddressRequest request) {
@@ -38,7 +40,7 @@ public class AddressServiceImpl implements IAddressService {
         address.setUser(user);
         BeanUtils.copyProperties(request, address);
 
-        return dtoConverter(addressRepository.save(address));
+        return addressMapper.toDto(addressRepository.save(address));
     }
 
     @Override
@@ -53,7 +55,7 @@ public class AddressServiceImpl implements IAddressService {
         Page<Address> addressPage = addressRepository.findByUserId(userId, pageable);
 
         List<DtoAddress> dtoList = addressPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(addressMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(addressPage, dtoList);
@@ -71,7 +73,7 @@ public class AddressServiceImpl implements IAddressService {
         }
 
         BeanUtils.copyProperties(request, address);
-        return dtoConverter(addressRepository.save(address));
+        return addressMapper.toDto(addressRepository.save(address));
     }
 
     @Override
@@ -88,9 +90,4 @@ public class AddressServiceImpl implements IAddressService {
         addressRepository.delete(address);
     }
 
-    private DtoAddress dtoConverter(Address address) {
-        DtoAddress dto = new DtoAddress();
-        BeanUtils.copyProperties(address, dto);
-        return dto;
-    }
 }

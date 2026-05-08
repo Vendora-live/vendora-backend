@@ -10,13 +10,13 @@ import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.StoreRepository;
 import com.vendora.repositories.UserRepository;
+import com.vendora.mapper.StoreMapper;
 import com.vendora.services.IStoreService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,15 +29,7 @@ public class StoreServiceImpl implements IStoreService {
 
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
-
-    private DtoStore dtoTransformation(Store store) {
-        DtoStore dto = new DtoStore();
-        BeanUtils.copyProperties(store, dto);
-        if (store.getOwner() != null) {
-            dto.setOwnerId(store.getOwner().getId());
-        }
-        return dto;
-    }
+    private final StoreMapper storeMapper;
 
     @Override
     @Transactional
@@ -54,7 +46,7 @@ public class StoreServiceImpl implements IStoreService {
         store.setStatus("ACTIVE");
         store.setOwner(owner);
 
-        return dtoTransformation(storeRepository.save(store));
+        return storeMapper.toDto(storeRepository.save(store));
     }
 
     private Store getStoreIfOwner(Long storeId, Long userId) {
@@ -72,7 +64,7 @@ public class StoreServiceImpl implements IStoreService {
     public DtoStore findStoreById(Long id) {
         Store store = storeRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, id.toString())));
-        return dtoTransformation(store);
+        return storeMapper.toDto(store);
     }
 
     @Override
@@ -87,7 +79,7 @@ public class StoreServiceImpl implements IStoreService {
         Page<Store> storePage = storeRepository.findAll(pageable);
 
         List<DtoStore> dtoList = storePage.getContent().stream()
-                .map(this::dtoTransformation)
+                .map(storeMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(storePage, dtoList);
@@ -98,7 +90,7 @@ public class StoreServiceImpl implements IStoreService {
     public DtoStore updateStoreById(Long id, DtoStoreRequest input, Long authenticatedUserId) {
         Store store = getStoreIfOwner(id, authenticatedUserId);
         store.setName(input.getName());
-        return dtoTransformation(storeRepository.save(store));
+        return storeMapper.toDto(storeRepository.save(store));
     }
 
     @Override
@@ -120,7 +112,7 @@ public class StoreServiceImpl implements IStoreService {
         Page<Store> storePage = storeRepository.findAllByOwnerId(authenticatedUserId, pageable);
 
         List<DtoStore> dtoList = storePage.getContent().stream()
-                .map(this::dtoTransformation)
+                .map(storeMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(storePage, dtoList);
@@ -134,6 +126,6 @@ public class StoreServiceImpl implements IStoreService {
         store.setStatus("ACTIVE");
         store.setOwner(user);
 
-        return dtoTransformation(storeRepository.save(store));
+        return storeMapper.toDto(storeRepository.save(store));
     }
 }

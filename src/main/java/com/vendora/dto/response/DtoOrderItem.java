@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 public class DtoOrderItem extends BaseDto {
     private Long productId;
     private String productName;
+    private String productImageUrl;
     private int quantity;
     private BigDecimal price;
 }

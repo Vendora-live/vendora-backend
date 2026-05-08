@@ -4,6 +4,7 @@ import com.vendora.controllers.IRestProductController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoProductRequest;
 import com.vendora.dto.response.DtoProduct;
+import com.vendora.dto.response.DtoProductImage;
 import com.vendora.entities.User;
 import com.vendora.services.IProductService;
 import com.vendora.utils.RestPageableEntity;
@@ -15,6 +16,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/products")
@@ -64,5 +68,39 @@ public class RestProductControllerImpl extends RestBaseController implements IRe
     @Override
     public RootEntity<RestPageableEntity<DtoProduct>> findAllByStoreId(@PathVariable Long storeId, @ModelAttribute RestPageableRequest request) {
         return ok(productService.findAllByStoreId(storeId, request));
+    }
+
+    @PostMapping("/{id}/images")
+    @PreAuthorize("@securityService.isProductOwner(authentication, #id)")
+    @Override
+    public RootEntity<List<DtoProductImage>> uploadImages(
+            @PathVariable Long id,
+            @RequestParam("files") List<MultipartFile> files,
+            @AuthenticationPrincipal UserDetails userDetails) {
+        Long userId = ((User) userDetails).getId();
+        return ok(productService.uploadImages(id, files, userId));
+    }
+
+    @DeleteMapping("/{id}/images/{imageId}")
+    @PreAuthorize("@securityService.isProductOwner(authentication, #id)")
+    @Override
+    public RootEntity<Void> deleteImage(
+            @PathVariable Long id,
+            @PathVariable Long imageId,
+            @AuthenticationPrincipal UserDetails userDetails) {
+        Long userId = ((User) userDetails).getId();
+        productService.deleteImage(id, imageId, userId);
+        return ok();
+    }
+
+    @PatchMapping("/{id}/images/{imageId}/primary")
+    @PreAuthorize("@securityService.isProductOwner(authentication, #id)")
+    @Override
+    public RootEntity<DtoProduct> setPrimaryImage(
+            @PathVariable Long id,
+            @PathVariable Long imageId,
+            @AuthenticationPrincipal UserDetails userDetails) {
+        Long userId = ((User) userDetails).getId();
+        return ok(productService.setPrimaryImage(id, imageId, userId));
     }
 }

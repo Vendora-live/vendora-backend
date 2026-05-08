@@ -12,7 +12,6 @@ public class DtoProductRequest {
     @NotBlank(message = "Product name is required.")
     private String name;
     private String description;
-    private String imageUrl;
     @NotBlank(message = "SKU is required.")
     private String sku;
     @Positive(message = "Price must be greater than 0.")

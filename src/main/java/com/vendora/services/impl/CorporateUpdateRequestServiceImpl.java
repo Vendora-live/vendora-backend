@@ -16,6 +16,7 @@ import com.vendora.repositories.CartRepository;
 import com.vendora.repositories.CorporateUpdateRequestRepository;
 import com.vendora.repositories.UserRepository;
 import com.vendora.services.IAuditLogService;
+import com.vendora.mapper.CorporateUpdateMapper;
 import com.vendora.services.ICorporateUpdateRequestService;
 import com.vendora.services.IStoreService;
 import com.vendora.utils.PagerUtil;
@@ -23,7 +24,6 @@ import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,6 +40,7 @@ public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateReques
     private final IStoreService storeService;
     private final CartRepository cartRepository;
     private final IAuditLogService auditLogService;
+    private final CorporateUpdateMapper corporateUpdateMapper;
 
     private Long currentAdminId() {
         Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
@@ -64,27 +65,27 @@ public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateReques
         newRequest.setStatus(CorporateUpdateRequestStatus.PENDING);
 
         CorporateUpdateRequest saved = corporateUpdateRequestRepository.save(newRequest);
-        return mapToDto(saved);
+        return corporateUpdateMapper.toDto(saved);
     }
 
     @Override
     public DtoCorporateUpdate findMyLatestRequest(Long userId) {
         return corporateUpdateRequestRepository.findTopByUserIdOrderByCreatedAtDesc(userId)
-                .map(this::mapToDto)
+                .map(corporateUpdateMapper::toDto)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.UPGRADE_REQUEST_NOT_FOUND, userId.toString())));
     }
 
     @Override
     public DtoCorporateUpdate findRequestById(Long id) {
         return corporateUpdateRequestRepository.findById(id)
-                .map(this::mapToDto)
+                .map(corporateUpdateMapper::toDto)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.UPGRADE_REQUEST_NOT_FOUND_BY_ID, id.toString())));
     }
 
     @Override
     public DtoCorporateUpdate findRequestByUserEmail(String email) {
         return corporateUpdateRequestRepository.findByUserEmail(email)
-                .map(this::mapToDto)
+                .map(corporateUpdateMapper::toDto)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.UPGRADE_REQUEST_NOT_FOUND_BY_EMAIL, email)));
     }
 
@@ -123,7 +124,7 @@ public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateReques
                     + " | applicant=" + request.getUser().getEmail());
         }
 
-        return mapToDto(updated);
+        return corporateUpdateMapper.toDto(updated);
     }
 
     @Override
@@ -138,16 +139,10 @@ public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateReques
         Page<CorporateUpdateRequest> corporateUpdateRequestPage = corporateUpdateRequestRepository.findAllByStatus(status, pageable);
 
         List<DtoCorporateUpdate> dtoList = corporateUpdateRequestPage.getContent().stream()
-                .map(this::mapToDto)
+                .map(corporateUpdateMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(corporateUpdateRequestPage, dtoList);
     }
 
-    private DtoCorporateUpdate mapToDto(CorporateUpdateRequest entity) {
-        DtoCorporateUpdate dto = new DtoCorporateUpdate();
-        BeanUtils.copyProperties(entity, dto);
-        dto.setUserId(entity.getUser().getId());
-        return dto;
-    }
 }

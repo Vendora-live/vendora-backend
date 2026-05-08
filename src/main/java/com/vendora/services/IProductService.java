@@ -2,8 +2,12 @@ package com.vendora.services;
 
 import com.vendora.dto.request.DtoProductRequest;
 import com.vendora.dto.response.DtoProduct;
+import com.vendora.dto.response.DtoProductImage;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 public interface IProductService {
 
@@ -22,4 +26,10 @@ public interface IProductService {
     void reduceStock(Long productId, int quantity);
 
     void increaseStock(Long productId, int quantity);
+
+    List<DtoProductImage> uploadImages(Long productId, List<MultipartFile> files, Long authenticatedUserId);
+
+    void deleteImage(Long productId, Long imageId, Long authenticatedUserId);
+
+    DtoProduct setPrimaryImage(Long productId, Long imageId, Long authenticatedUserId);
 }

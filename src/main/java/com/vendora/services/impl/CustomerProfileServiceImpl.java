@@ -10,10 +10,10 @@ import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.CustomerProfileRepository;
 import com.vendora.repositories.UserRepository;
+import com.vendora.mapper.CustomerProfileMapper;
 import com.vendora.services.ICustomerProfileService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -24,12 +24,13 @@ public class CustomerProfileServiceImpl implements ICustomerProfileService {
 
     private final CustomerProfileRepository profileRepository;
     private final UserRepository userRepository;
+    private final CustomerProfileMapper customerProfileMapper;
 
     @Override
     public DtoCustomerProfile findProfileByUserId(Long userId) {
         CustomerProfile profile = profileRepository.findByUserId(userId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PROFILE_NOT_FOUND, null)));
-        return dtoConverter(profile);
+        return customerProfileMapper.toDto(profile);
     }
 
     @Override
@@ -53,7 +54,7 @@ public class CustomerProfileServiceImpl implements ICustomerProfileService {
         profile.setUpdatedAt(LocalDateTime.now());
 
         CustomerProfile savedProfile = profileRepository.save(profile);
-        return dtoConverter(savedProfile);
+        return customerProfileMapper.toDto(savedProfile);
     }
 
     @Override
@@ -65,7 +66,7 @@ public class CustomerProfileServiceImpl implements ICustomerProfileService {
         MembershipType currentType = cp.getMembershipType();
 
         if (currentType == type) {
-            return dtoConverter(cp);
+            return customerProfileMapper.toDto(cp);
         }
 
         if (type.ordinal() < currentType.ordinal()) {
@@ -76,13 +77,7 @@ public class CustomerProfileServiceImpl implements ICustomerProfileService {
 
         CustomerProfile updated = profileRepository.save(cp);
 
-        return dtoConverter(updated);
+        return customerProfileMapper.toDto(updated);
     }
 
-    private DtoCustomerProfile dtoConverter(CustomerProfile profile) {
-        DtoCustomerProfile dto = new DtoCustomerProfile();
-        BeanUtils.copyProperties(profile, dto);
-        dto.setUserId(profile.getUser().getId());
-        return dto;
-    }
 }

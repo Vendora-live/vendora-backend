@@ -46,6 +46,10 @@ public enum MessageType {
     SKU_ALREADY_EXISTS("3005", "This SKU is already exists! Please change the SKU value for this product."),
     UNAUTHORIZED_TRANSACTION("3007", "This product does not belong in your store!"),
     INSUFFICIENT_STOCK("3008", "This product is out of stock!"),
+    IMAGE_NOT_FOUND("3009", "Product image not found!"),
+    INVALID_IMAGE_TYPE("3010", "Only JPEG, PNG, and WebP images are allowed."),
+    IMAGE_STORE_FAILED("3011", "Failed to store the uploaded image."),
+    PRODUCT_IMAGE_LIMIT("3012", "A product can have at most 6 images."),
 
     // Store
     STORE_NOT_FOUND("4001", "Store not found!"),

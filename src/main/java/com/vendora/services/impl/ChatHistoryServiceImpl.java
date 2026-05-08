@@ -7,12 +7,12 @@ import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.ChatHistoryRepository;
+import com.vendora.mapper.ChatHistoryMapper;
 import com.vendora.services.IChatHistoryService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -25,6 +25,7 @@ import java.util.List;
 public class ChatHistoryServiceImpl implements IChatHistoryService {
 
     private final ChatHistoryRepository repository;
+    private final ChatHistoryMapper chatHistoryMapper;
 
     @Override
     @Transactional
@@ -34,7 +35,7 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
         entity.setInitialQuery(request.getInitialQuery());
         entity.setUserId(userId);
         ChatHistory saved = repository.save(entity);
-        return toResponse(saved);
+        return chatHistoryMapper.toDto(saved);
     }
 
     @Override
@@ -49,7 +50,7 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
         Page<ChatHistory> chatHistoryPage = repository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
 
         List<DtoChatHistory> dtoList = chatHistoryPage.getContent().stream()
-                .map(this::toResponse)
+                .map(chatHistoryMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(chatHistoryPage, dtoList);
@@ -65,7 +66,7 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
         }
         entity.setTitle(newTitle);
         ChatHistory updated = repository.save(entity);
-        return toResponse(updated);
+        return chatHistoryMapper.toDto(updated);
     }
 
     @Override
@@ -79,12 +80,4 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
         repository.delete(entity);
     }
 
-    private DtoChatHistory toResponse(ChatHistory entity) {
-        DtoChatHistory dto = new DtoChatHistory();
-        BeanUtils.copyProperties(entity, dto);
-        if (entity.getUserId() != null) {
-            dto.setUserId(entity.getUserId());
-        }
-        return dto;
-    }
 }

@@ -9,13 +9,13 @@ import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.*;
 import com.vendora.services.IAuditLogService;
+import com.vendora.mapper.UserMapper;
 import com.vendora.services.IUserService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,6 +29,7 @@ public class UserServiceImpl implements IUserService {
 
     private final UserRepository userRepository;
     private final IAuditLogService auditLogService;
+    private final UserMapper userMapper;
     private final RefreshTokenRepository refreshTokenRepository;
     private final VerificationTokenRepository verificationTokenRepository;
     private final CorporateUpdateRequestRepository corporateUpdateRequestRepository;
@@ -44,22 +45,12 @@ public class UserServiceImpl implements IUserService {
         return null;
     }
 
-    private DtoUser dtoTransformation(User user) {
-        DtoUser dtoUser = new DtoUser();
-        BeanUtils.copyProperties(user, dtoUser);
-        dtoUser.setRoleType(user.getRoleType().name());
-        if (user.getRoleType().equals(RoleType.CORPORATE) && user.getStore() != null) {
-            dtoUser.setStoreId(user.getStore().getId());
-        }
-        return dtoUser;
-    }
-
     @Override
     public DtoUser findUserById(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, id.toString())));
 
-        return dtoTransformation(user);
+        return userMapper.toDto(user);
     }
 
     @Override
@@ -74,7 +65,7 @@ public class UserServiceImpl implements IUserService {
         Page<User> userPage = userRepository.findAll(pageable);
 
         List<DtoUser> dtoList = userPage.getContent().stream()
-                .map(this::dtoTransformation)
+                .map(userMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(userPage, dtoList);
@@ -84,7 +75,7 @@ public class UserServiceImpl implements IUserService {
     public DtoUser findUserByEmail(String email) {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND_BY_EMAIL, email)));
-        return dtoTransformation(user);
+        return userMapper.toDto(user);
     }
 
     @Override
@@ -99,7 +90,7 @@ public class UserServiceImpl implements IUserService {
         Page<User> userPage = userRepository.findAllByRoleType(role, pageable);
 
         List<DtoUser> dtoList = userPage.getContent().stream()
-                .map(this::dtoTransformation)
+                .map(userMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(userPage, dtoList);
@@ -116,7 +107,7 @@ public class UserServiceImpl implements IUserService {
         Page<User> userPage = userRepository.findAllByEmailContainingIgnoreCase(email, pageable);
 
         List<DtoUser> dtoList = userPage.getContent().stream()
-                .map(this::dtoTransformation)
+                .map(userMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(userPage, dtoList);
@@ -140,7 +131,24 @@ public class UserServiceImpl implements IUserService {
                     "Updated user id=" + id + " email=" + user.getEmail());
         }
 
-        return dtoTransformation(user);
+        return userMapper.toDto(user);
+    }
+
+    @Override
+    @Transactional
+    public void updateMyPreferences(String theme, String language) {
+        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        User currentUser = (User) principal;
+        User user = userRepository.findById(currentUser.getId())
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, currentUser.getId().toString())));
+
+        if (theme != null && !theme.isBlank()) {
+            user.setPreferredTheme(theme);
+        }
+        if (language != null && !language.isBlank()) {
+            user.setPreferredLanguage(language);
+        }
+        userRepository.save(user);
     }
 
     @Override

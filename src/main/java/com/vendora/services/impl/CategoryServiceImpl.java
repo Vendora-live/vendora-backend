@@ -7,13 +7,13 @@ import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.CategoryRepository;
+import com.vendora.mapper.CategoryMapper;
 import com.vendora.services.ICategoryService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -25,15 +25,7 @@ import java.util.List;
 public class CategoryServiceImpl implements ICategoryService {
 
     private final CategoryRepository categoryRepository;
-
-    private DtoCategory dtoTransformation(Category category) {
-        DtoCategory dto = new DtoCategory();
-        BeanUtils.copyProperties(category, dto);
-        if (category.getParent() != null) {
-            dto.setParentId(category.getParent().getId());
-        }
-        return dto;
-    }
+    private final CategoryMapper categoryMapper;
 
     @Override
     @Transactional
@@ -47,14 +39,14 @@ public class CategoryServiceImpl implements ICategoryService {
             category.setParent(parent);
         }
 
-        return dtoTransformation(categoryRepository.save(category));
+        return categoryMapper.toDto(categoryRepository.save(category));
     }
 
     @Override
     public DtoCategory findCategoryById(Long id) {
         Category category = categoryRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.CATEGORY_NOT_FOUND, id.toString())));
-        return dtoTransformation(category);
+        return categoryMapper.toDto(category);
     }
 
     @Override
@@ -69,7 +61,7 @@ public class CategoryServiceImpl implements ICategoryService {
         Page<Category> categoryPage = categoryRepository.findAll(pageable);
 
         List<DtoCategory> dtoList = categoryPage.getContent().stream()
-                .map(this::dtoTransformation)
+                .map(categoryMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(categoryPage, dtoList);
@@ -90,7 +82,7 @@ public class CategoryServiceImpl implements ICategoryService {
             category.setParent(null);
         }
 
-        return dtoTransformation(categoryRepository.save(category));
+        return categoryMapper.toDto(categoryRepository.save(category));
     }
 
     @Override

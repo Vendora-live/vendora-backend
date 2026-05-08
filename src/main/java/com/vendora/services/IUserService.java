@@ -21,4 +21,6 @@ public interface IUserService {
     DtoUser updateUserById(Long id, DtoUserRequest input);
 
     void deleteUserById(Long id);
+
+    void updateMyPreferences(String theme, String language);
 }

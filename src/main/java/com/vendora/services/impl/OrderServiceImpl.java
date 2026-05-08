@@ -2,8 +2,8 @@ package com.vendora.services.impl;
 
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
-import com.vendora.dto.response.DtoOrderItem;
 import com.vendora.entities.*;
+import com.vendora.mapper.OrderMapper;
 import com.vendora.enums.OrderStatus;
 import com.vendora.enums.PaymentStatus;
 import com.vendora.exception.BaseException;
@@ -19,7 +19,6 @@ import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -43,6 +42,7 @@ public class OrderServiceImpl implements IOrderService {
     private final PaymentRepository paymentRepository;
     private final AddressRepository addressRepository;
     private final IEmailService emailService;
+    private final OrderMapper orderMapper;
 
     @Override
     @Transactional
@@ -83,7 +83,7 @@ public class OrderServiceImpl implements IOrderService {
         updateStocks(cart.getCartItems());
         cartService.clearCart(userId);
 
-        return dtoOrderMapper(savedMaster);
+        return orderMapper.toDto(savedMaster);
     }
 
     @Override
@@ -98,7 +98,7 @@ public class OrderServiceImpl implements IOrderService {
         Page<Order> masterOrder = orderRepository.findByUserIdAndParentOrderIsNullOrderByOrderDateDesc(userId, pageable);
 
         List<DtoOrder> dtoList = masterOrder.getContent().stream()
-                .map(this::dtoOrderMapper)
+                .map(orderMapper::toDto)
                 .toList();
         return PagerUtil.toPageableResponse(masterOrder, dtoList);
     }
@@ -108,7 +108,7 @@ public class OrderServiceImpl implements IOrderService {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
 
-        return dtoOrderMapper(order);
+        return orderMapper.toDto(order);
     }
 
     @Override
@@ -165,7 +165,7 @@ public class OrderServiceImpl implements IOrderService {
         Page<Order> subOrders = orderRepository.findByStoreIdOrderByOrderDateDesc(storeId, pageable);
 
         List<DtoOrder> dtoList = subOrders.getContent().stream()
-                .map(this::dtoOrderMapper)
+                .map(orderMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(subOrders, dtoList);
@@ -188,7 +188,7 @@ public class OrderServiceImpl implements IOrderService {
             updateMasterOrderStatus(subOrder.getParentOrder());
         }
 
-        return dtoOrderMapper(savedSubOrder);
+        return orderMapper.toDto(savedSubOrder);
     }
 
     @Override
@@ -203,7 +203,7 @@ public class OrderServiceImpl implements IOrderService {
         Page<Order> orderPage = orderRepository.findAll(pageable);
 
         List<DtoOrder> dtoList = orderPage.getContent().stream()
-                .map(this::dtoOrderMapper)
+                .map(orderMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(orderPage, dtoList);
@@ -281,47 +281,4 @@ public class OrderServiceImpl implements IOrderService {
         orderRepository.save(masterOrder);
     }
 
-    private DtoOrder dtoOrderMapper(Order order) {
-        if (order == null) return null;
-
-        DtoOrder dtoOrder = new DtoOrder();
-        BeanUtils.copyProperties(order, dtoOrder);
-
-        dtoOrder.setItems(new ArrayList<>());
-        dtoOrder.setSubOrders(new ArrayList<>());
-
-        if (order.getOrderItems() != null && !order.getOrderItems().isEmpty()) {
-            for (OrderItem oi : order.getOrderItems()) {
-                DtoOrderItem itemDto = new DtoOrderItem();
-                itemDto.setId(oi.getId());
-                itemDto.setQuantity(oi.getQuantity());
-                itemDto.setPrice(oi.getPrice());
-                itemDto.setProductId(oi.getProduct().getId());
-                itemDto.setProductName(oi.getProduct().getName());
-
-                dtoOrder.getItems().add(itemDto);
-            }
-        }
-
-        if (order.getSubOrders() != null && !order.getSubOrders().isEmpty()) {
-            for (Order sub : order.getSubOrders()) {
-                dtoOrder.getSubOrders().add(dtoOrderMapper(sub));
-            }
-        }
-
-        if (order.getStore() != null) {
-            dtoOrder.setStoreId(order.getStore().getId());
-            dtoOrder.setStoreName(order.getStore().getName());
-        }
-
-        if (order.getParentOrder() != null) {
-            dtoOrder.setParentOrderId(order.getParentOrder().getId());
-        }
-
-        if (order.getAddress() != null) {
-            dtoOrder.setFullAddress(order.getAddress().getFullAddress());
-        }
-
-        return dtoOrder;
-    }
 }

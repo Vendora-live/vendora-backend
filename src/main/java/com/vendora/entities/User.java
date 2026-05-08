@@ -35,6 +35,12 @@ public class User extends BaseEntity implements UserDetails {
 
     private boolean isActive = true;
 
+    @Column(nullable = false, columnDefinition = "varchar(255) not null default 'light'")
+    private String preferredTheme = "light";
+
+    @Column(nullable = false, columnDefinition = "varchar(255) not null default 'tr'")
+    private String preferredLanguage = "tr";
+
     @OneToOne(mappedBy = "owner", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private Store store;
 

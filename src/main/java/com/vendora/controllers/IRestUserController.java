@@ -6,6 +6,7 @@ import com.vendora.enums.RoleType;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import com.vendora.utils.RootEntity;
+import com.vendora.dto.request.DtoPreferencesRequest;
 
 public interface IRestUserController {
 
@@ -22,4 +23,6 @@ public interface IRestUserController {
     RootEntity<DtoUser> updateUserById(Long id, DtoUserRequest input);
 
     RootEntity<Void> deleteUserById(Long id);
+
+    RootEntity<Void> updateMyPreferences(DtoPreferencesRequest request);
 }

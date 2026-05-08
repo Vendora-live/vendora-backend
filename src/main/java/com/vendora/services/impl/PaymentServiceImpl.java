@@ -15,6 +15,7 @@ import com.vendora.repositories.OrderRepository;
 import com.vendora.repositories.PaymentRepository;
 import com.vendora.services.IEmailService;
 import com.vendora.services.IOrderService;
+import com.vendora.mapper.PaymentMapper;
 import com.vendora.services.IPaymentService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
@@ -28,7 +29,6 @@ import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.net.Webhook;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -49,6 +49,7 @@ public class PaymentServiceImpl implements IPaymentService {
     private final OrderRepository orderRepository;
     private final IOrderService orderService;
     private final IEmailService emailService;
+    private final PaymentMapper paymentMapper;
 
     @Value("${stripe.secret.key}")
     private String stripeSecretKey;
@@ -58,15 +59,6 @@ public class PaymentServiceImpl implements IPaymentService {
 
     @Value("${app.frontend.base-url}")
     private String frontendBaseUrl;
-
-    private DtoPayment dtoConverter(Payment payment) {
-        DtoPayment dto = new DtoPayment();
-        BeanUtils.copyProperties(payment, dto);
-        dto.setOrderId(payment.getOrder().getId());
-        dto.setTransactionKey(payment.getTransactionKey());
-        dto.setStatus(payment.getStatus());
-        return dto;
-    }
 
     private String createStripeCheckoutSession(Order order) throws StripeException {
         Stripe.apiKey = stripeSecretKey;
@@ -130,7 +122,7 @@ public class PaymentServiceImpl implements IPaymentService {
                     existingPayment.setAmount(order.getGrandTotal());
 
                     Payment updatedPayment = paymentRepository.save(existingPayment);
-                    return dtoConverter(updatedPayment);
+                    return paymentMapper.toDto(updatedPayment);
                 }
             }
 
@@ -146,7 +138,7 @@ public class PaymentServiceImpl implements IPaymentService {
             newPayment.setStatus(PaymentStatus.PENDING);
 
             Payment savedPayment = paymentRepository.save(newPayment);
-            return dtoConverter(savedPayment);
+            return paymentMapper.toDto(savedPayment);
 
         } catch (StripeException e) {
             throw new RuntimeException("Stripe session creation failed", e);
@@ -158,7 +150,7 @@ public class PaymentServiceImpl implements IPaymentService {
         Payment payment = paymentRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
 
-        return dtoConverter(payment);
+        return paymentMapper.toDto(payment);
     }
 
     @Override
@@ -173,7 +165,7 @@ public class PaymentServiceImpl implements IPaymentService {
         Page<Payment> paymentPage = paymentRepository.findByUserId(userId, pageable);
 
         List<DtoPayment> dtoList = paymentPage.getContent().stream()
-                .map(this::dtoConverter)
+                .map(paymentMapper::toDto)
                 .toList();
 
         return PagerUtil.toPageableResponse(paymentPage, dtoList);
@@ -200,7 +192,7 @@ public class PaymentServiceImpl implements IPaymentService {
             confirmAllOrdersAsPaid(payment.getOrder());
         }
 
-        return dtoConverter(paymentRepository.save(payment));
+        return paymentMapper.toDto(paymentRepository.save(payment));
     }
 
     private void confirmAllOrdersAsPaid(Order masterOrder) {
@@ -262,7 +254,7 @@ public class PaymentServiceImpl implements IPaymentService {
         orderService.processItemRefund(order, itemToRefund);
 
         payment.setStatus(PaymentStatus.PARTIALLY_REFUNDED);
-        return dtoConverter(paymentRepository.save(payment));
+        return paymentMapper.toDto(paymentRepository.save(payment));
     }
 
     @Override

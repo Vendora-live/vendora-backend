@@ -2,6 +2,7 @@ package com.vendora.controllers.impl;
 
 import com.vendora.controllers.IRestUserController;
 import com.vendora.controllers.RestBaseController;
+import com.vendora.dto.request.DtoPreferencesRequest;
 import com.vendora.dto.request.DtoUserRequest;
 import com.vendora.dto.response.DtoUser;
 import com.vendora.enums.RoleType;
@@ -66,6 +67,13 @@ public class RestUserControllerImpl extends RestBaseController implements IRestU
     @Override
     public RootEntity<Void> deleteUserById(@PathVariable Long id) {
         userService.deleteUserById(id);
+        return ok();
+    }
+
+    @PatchMapping("/me/preferences")
+    @Override
+    public RootEntity<Void> updateMyPreferences(@RequestBody DtoPreferencesRequest request) {
+        userService.updateMyPreferences(request.getTheme(), request.getLanguage());
         return ok();
     }
 }

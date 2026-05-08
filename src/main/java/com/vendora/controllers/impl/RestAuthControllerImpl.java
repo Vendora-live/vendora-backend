@@ -13,10 +13,14 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -34,34 +38,32 @@ public class RestAuthControllerImpl extends RestBaseController implements IRestA
 
     @PostMapping("/login")
     @Override
-    public RootEntity<DtoAuthResponse> login(@Valid @RequestBody DtoLoginRequest request, HttpServletResponse response) {
+    public RootEntity<Void> login(@Valid @RequestBody DtoLoginRequest request, HttpServletResponse response) {
         DtoAuthResponse auth = authService.login(request);
-
-        setRefreshTokenCookie(response, auth.getRefreshToken(), Duration.ofDays(3));
-
-        auth.setRefreshToken(null);
-        return ok(auth);
-
+        setAuthCookies(response, auth);
+        return ok();
     }
 
     @PostMapping("/refresh")
     @Override
-    public RootEntity<DtoAuthResponse> refresh(@CookieValue("refresh_token") String request, HttpServletResponse response) {
-        DtoAuthResponse auth = authService.refresh(request);
-
-        setRefreshTokenCookie(response, auth.getRefreshToken(), Duration.ofDays(3));
-
-        auth.setRefreshToken(null);
-        return ok(auth);
+    public RootEntity<Void> refresh(@CookieValue(value = "refresh_token", required = false) String refreshTokenValue, HttpServletResponse response) {
+        if (refreshTokenValue == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "No refresh token");
+        }
+        DtoAuthResponse auth = authService.refresh(refreshTokenValue);
+        setAuthCookies(response, auth);
+        return ok();
     }
 
     @PostMapping("/logout")
     @Override
-    public RootEntity<Void> logout(@CookieValue("refresh_token") String request, HttpServletResponse response) {
-        authService.logout(request);
-
-        setRefreshTokenCookie(response, "", Duration.ZERO);
-
+    public RootEntity<Void> logout(@CookieValue(value = "refresh_token", required = false) String refreshTokenValue,
+                                   HttpServletResponse response) {
+        if (refreshTokenValue != null) {
+            authService.logout(refreshTokenValue);
+        }
+        expireAllAuthCookies(response);
         return ok();
     }
 
@@ -86,14 +88,70 @@ public class RestAuthControllerImpl extends RestBaseController implements IRestA
         return ok("Password reset successfully. You can now login.");
     }
 
-    private void setRefreshTokenCookie(HttpServletResponse response, String value, Duration maxAge) {
-        ResponseCookie cookie = ResponseCookie.from("refresh_token", value)
+    // ── Cookie helpers ────────────────────────────────────────────────────────
+
+    private void setAuthCookies(HttpServletResponse response, DtoAuthResponse auth) {
+        setAccessTokenCookie(response, auth.getAccessToken());
+        setRefreshTokenCookie(response, auth.getRefreshToken());
+        setUserMetaCookie(response, auth);
+    }
+
+    private void setAccessTokenCookie(HttpServletResponse response, String token) {
+        ResponseCookie cookie = ResponseCookie.from("access_token", token)
                 .httpOnly(true)
-                .secure(true) // geliştirmede false, productionda true
-                .sameSite("Strict") // geliştirmede Lax, productionda Strict
-                .path("/")  // geliştirmede cookie her yerde görünebilsin diye "/" bırak, productionda "/api/auth" a çek
-                .maxAge(maxAge)
+                .secure(true)
+                .sameSite("Strict")
+                .path("/")
+                .maxAge(Duration.ofMinutes(15))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private void setRefreshTokenCookie(HttpServletResponse response, String token) {
+        ResponseCookie cookie = ResponseCookie.from("refresh_token", token)
+                .httpOnly(true)
+                .secure(true)
+                .sameSite("Strict")
+                .path("/api/auth/refresh")
+                .maxAge(Duration.ofDays(7))
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private void setUserMetaCookie(HttpServletResponse response, DtoAuthResponse auth) {
+        String storeIdPart = auth.getStoreId() != null ? ",\"storeId\":" + auth.getStoreId() : "";
+        String json = String.format(
+                "{\"userId\":%d,\"email\":\"%s\",\"role\":\"%s\",\"theme\":\"%s\",\"language\":\"%s\"%s}",
+                auth.getUserId(),
+                auth.getEmail(),
+                auth.getRole().name(),
+                auth.getPreferredTheme(),
+                auth.getPreferredLanguage(),
+                storeIdPart
+        );
+        String encoded = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+        ResponseCookie cookie = ResponseCookie.from("user_meta", encoded)
+                .httpOnly(false)
+                .secure(true)
+                .sameSite("Strict")
+                .path("/")
+                .maxAge(Duration.ofDays(30))
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private void expireAllAuthCookies(HttpServletResponse response) {
+        for (String name : new String[]{"access_token", "refresh_token", "user_meta"}) {
+            String path = "refresh_token".equals(name) ? "/api/auth/refresh" : "/";
+            boolean httpOnly = !"user_meta".equals(name);
+            ResponseCookie cookie = ResponseCookie.from(name, "")
+                    .httpOnly(httpOnly)
+                    .secure(true)
+                    .sameSite("Strict")
+                    .path(path)
+                    .maxAge(Duration.ZERO)
+                    .build();
+            response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        }
     }
 }

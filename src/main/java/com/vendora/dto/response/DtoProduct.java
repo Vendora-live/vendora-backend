@@ -5,13 +5,15 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DtoProduct extends BaseDto {
     private String name;
     private String description;
-    private String imageUrl;
+    private String primaryImageUrl;
+    private List<DtoProductImage> images;
     private String sku;
     private BigDecimal unitPrice;
     private Integer stockQuantity;
