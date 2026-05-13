@@ -6,8 +6,9 @@ import com.vendora.entities.ChatHistory;
 import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
-import com.vendora.repositories.ChatHistoryRepository;
 import com.vendora.mapper.ChatHistoryMapper;
+import com.vendora.repositories.ChatHistoryRepository;
+import com.vendora.repositories.ChatMessageRepository;
 import com.vendora.services.IChatHistoryService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
@@ -26,6 +27,7 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
 
     private final ChatHistoryRepository repository;
     private final ChatHistoryMapper chatHistoryMapper;
+    private final ChatMessageRepository chatMessageRepository;
 
     @Override
     @Transactional
@@ -77,6 +79,7 @@ public class ChatHistoryServiceImpl implements IChatHistoryService {
         if (!entity.getUserId().equals(userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, userId.toString()));
         }
+        chatMessageRepository.deleteByChatHistoryId(id);
         repository.delete(entity);
     }
 

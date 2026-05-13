@@ -1,5 +1,7 @@
 package com.vendora.services.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vendora.dto.request.DtoCartItemRequest;
 import com.vendora.dto.response.DtoCart;
 import com.vendora.entities.Cart;
@@ -17,13 +19,15 @@ import com.vendora.services.ICartService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -36,11 +40,25 @@ public class CartServiceImpl implements ICartService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final CartMapper cartMapper;
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
+
+    private static final String CART_KEY_PREFIX = "cart:user:";
+    private static final Duration CART_TTL = Duration.ofMinutes(30);
 
     @Override
     public DtoCart findCartByUserId(Long userId) {
+        String key = CART_KEY_PREFIX + userId;
+        String cached = redisTemplate.opsForValue().get(key);
+        if (cached != null) {
+            try {
+                return objectMapper.readValue(cached, DtoCart.class);
+            } catch (JsonProcessingException ignored) {}
+        }
         Cart cart = getCart(userId);
-        return cartMapper.toDto(cart);
+        DtoCart dto = cartMapper.toDto(cart);
+        putCartInCache(key, dto);
+        return dto;
     }
 
     @Override
@@ -68,12 +86,12 @@ public class CartServiceImpl implements ICartService {
         Product product = getProduct(itemRequest.getProductId());
 
         updateOrAddCartItem(cart, product, itemRequest.getQuantity());
-
         calculateAndSetCartTotals(cart);
 
-        return cartMapper.toDto(cartRepository.save(cart));
+        DtoCart dto = cartMapper.toDto(cartRepository.save(cart));
+        putCartInCache(CART_KEY_PREFIX + userId, dto);
+        return dto;
     }
-
 
     @Override
     @Transactional
@@ -92,18 +110,20 @@ public class CartServiceImpl implements ICartService {
         }
 
         calculateAndSetCartTotals(cart);
-        return cartMapper.toDto(cartRepository.save(cart));
+        DtoCart dto = cartMapper.toDto(cartRepository.save(cart));
+        putCartInCache(CART_KEY_PREFIX + userId, dto);
+        return dto;
     }
 
     @Override
     @Transactional
     public DtoCart removeItem(Long userId, Long itemId) {
         Cart cart = getCart(userId);
-
         cart.getCartItems().removeIf(item -> item.getId().equals(itemId));
-
         calculateAndSetCartTotals(cart);
-        return cartMapper.toDto(cartRepository.save(cart));
+        DtoCart dto = cartMapper.toDto(cartRepository.save(cart));
+        putCartInCache(CART_KEY_PREFIX + userId, dto);
+        return dto;
     }
 
     @Override
@@ -113,6 +133,7 @@ public class CartServiceImpl implements ICartService {
         cart.getCartItems().clear();
         cart.setTotalPrice(BigDecimal.ZERO);
         cartRepository.save(cart);
+        redisTemplate.delete(CART_KEY_PREFIX + userId);
     }
 
     @Override
@@ -169,6 +190,13 @@ public class CartServiceImpl implements ICartService {
                 .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         cart.setTotalPrice(total);
+    }
+
+    private void putCartInCache(String key, DtoCart dto) {
+        try {
+            String json = objectMapper.writeValueAsString(dto);
+            redisTemplate.opsForValue().set(key, json, CART_TTL);
+        } catch (JsonProcessingException ignored) {}
     }
 
 }
