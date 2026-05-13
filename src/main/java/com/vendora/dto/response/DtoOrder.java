@@ -19,6 +19,7 @@ public class DtoOrder extends BaseDto {
     private Long storeId;
     private String storeName;
     private Long parentOrderId;
+    private LocalDateTime deliveredAt;
     private List<DtoOrderItem> items;
     private List<DtoOrder> subOrders;
     private String fullAddress;

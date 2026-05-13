@@ -97,6 +97,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
             if (allDelivered) {
                 childOrder.setStatus(OrderStatus.DELIVERED);
+                childOrder.setDeliveredAt(LocalDateTime.now());
                 emailService.sendOrderDeliveredEmail(childOrder.getUser().getEmail(), childOrder.getId().toString());
             } else {
                 childOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);

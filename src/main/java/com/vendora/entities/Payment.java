@@ -42,4 +42,7 @@ public class Payment extends BaseEntity {
 
     @Column(columnDefinition = "TEXT")
     private String errorMessage;
+
+    @Column
+    private String paymentIntentId;
 }

@@ -22,9 +22,8 @@ import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
-import com.stripe.model.*;
+import com.stripe.model.Event;
 import com.stripe.model.checkout.Session;
-import com.stripe.param.RefundCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.net.Webhook;
 import jakarta.transaction.Transactional;
@@ -37,7 +36,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -179,13 +177,16 @@ public class PaymentServiceImpl implements IPaymentService {
 
     @Override
     @Transactional
-    public DtoPayment updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey) {
+    public DtoPayment updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey, String paymentIntentId) {
         Payment payment = paymentRepository.findByOrderIdAndStatus(orderId, PaymentStatus.PENDING)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
 
         payment.setStatus(newStatus);
         if (transactionKey != null) {
             payment.setTransactionKey(transactionKey);
+        }
+        if (paymentIntentId != null) {
+            payment.setPaymentIntentId(paymentIntentId);
         }
 
         if (newStatus == PaymentStatus.SUCCESS) {
@@ -229,38 +230,10 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public DtoPayment refundPaymentItem(Long orderId, Long orderItemId) throws StripeException {
-        Order order = orderService.findEntityOrderById(orderId);
-
-        OrderItem itemToRefund = order.getOrderItems().stream()
-                .filter(item -> item.getId().equals(orderItemId))
-                .findFirst()
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_ITEM_NOT_FOUND, orderItemId.toString())));
-
-        Order masterOrder = order.getParentOrder() != null ? order.getParentOrder() : order;
-
-        Payment payment = paymentRepository.findByOrderIdAndStatus(masterOrder.getId(), PaymentStatus.SUCCESS)
-                .stream()
-                .max(Comparator.comparing(Payment::getCreatedAt))
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND, masterOrder.getId().toString())));
-
-        Stripe.apiKey = stripeSecretKey;
-        RefundCreateParams params = RefundCreateParams.builder()
-                .setPaymentIntent(payment.getTransactionKey())
-                .setAmount(itemToRefund.getPrice().multiply(BigDecimal.valueOf(100)).longValue())
-                .build();
-        Refund.create(params);
-
-        orderService.processItemRefund(order, itemToRefund);
-
-        payment.setStatus(PaymentStatus.PARTIALLY_REFUNDED);
-        return paymentMapper.toDto(paymentRepository.save(payment));
-    }
-
-    @Override
     public void handleStripeWebhook(String payload, String sigHeader) {
         try {
             Stripe.apiKey = stripeSecretKey;
+
             Event event = Webhook.constructEvent(payload, sigHeader, stripeWebhookSecret);
 
             switch (event.getType()) {
@@ -268,7 +241,7 @@ public class PaymentServiceImpl implements IPaymentService {
                     if (event.getData().getObject() instanceof Session session) {
                         String orderIdStr = session.getMetadata().get("orderId");
                         if (orderIdStr != null) {
-                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.SUCCESS, session.getId());
+                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.SUCCESS, session.getId(), session.getPaymentIntent());
                         }
                     }
                 }
@@ -276,7 +249,7 @@ public class PaymentServiceImpl implements IPaymentService {
                     if (event.getData().getObject() instanceof Session session) {
                         String orderIdStr = session.getMetadata().get("orderId");
                         if (orderIdStr != null) {
-                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.FAILED, session.getId());
+                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.FAILED, session.getId(), null);
                         }
                     }
                 }

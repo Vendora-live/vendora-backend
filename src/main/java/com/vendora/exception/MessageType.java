@@ -92,6 +92,16 @@ public enum MessageType {
     // Chat History
     CHAT_NOT_FOUND("9501", "Chat history not found!"),
 
+    // Refund
+    REFUND_REQUEST_NOT_FOUND("10001", "Refund request not found!"),
+    REFUND_WINDOW_EXPIRED("10002", "Refund request window has expired. Refunds must be requested within 7 days of delivery."),
+    REFUND_NOT_DELIVERED("10003", "Refund can only be requested for delivered orders."),
+    REFUND_ALREADY_EXISTS("10004", "A refund request already exists for this item."),
+    REFUND_NOT_PENDING("10005", "Only pending refund requests can be approved or rejected."),
+    REFUND_STORE_MISMATCH("10006", "This refund request does not belong to your store."),
+    REFUND_STRIPE_FAILED("10007", "Stripe refund processing failed."),
+    REFUND_NOT_ITEM_OWNER("10008", "This order item does not belong to you."),
+
     // General
     GENERAL_EXCEPTION("9999", "A general error occur.");
 

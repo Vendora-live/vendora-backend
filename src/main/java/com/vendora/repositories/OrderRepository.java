@@ -27,6 +27,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT COUNT(o) > 0 FROM Order o JOIN o.orderItems oi WHERE o.user.id = :userId AND oi.product.id = :productId AND o.status = :status")
     boolean hasUserPurchasedAndReceivedProduct(@Param("userId") Long userId, @Param("productId") Long productId, @Param("status") OrderStatus orderStatus);
 
+    @Query("SELECT oi FROM OrderItem oi WHERE oi.id = :orderItemId AND oi.order.user.id = :userId")
+    java.util.Optional<com.vendora.entities.OrderItem> findOrderItemByIdAndUserId(
+            @Param("orderItemId") Long orderItemId, @Param("userId") Long userId);
+
     @Modifying
     @Query("DELETE FROM OrderItem oi WHERE oi.order.user.id = :userId")
     void deleteOrderItemsByUserId(@Param("userId") Long userId);

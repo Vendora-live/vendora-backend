@@ -76,6 +76,11 @@ public class SecurityConfig {
                         // payment
                         .requestMatchers("/api/payments/webhook").permitAll()
 
+                        // refunds
+                        .requestMatchers("/api/refunds/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/refunds/store/**").hasRole("CORPORATE")
+                        .requestMatchers("/api/refunds/**").hasAnyRole("INDIVIDUAL", "CORPORATE", "ADMIN")
+
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session ->

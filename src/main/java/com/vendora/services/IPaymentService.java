@@ -5,7 +5,6 @@ import com.vendora.dto.response.DtoPayment;
 import com.vendora.enums.PaymentStatus;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
-import com.stripe.exception.StripeException;
 
 public interface IPaymentService {
 
@@ -17,9 +16,7 @@ public interface IPaymentService {
 
     boolean hasSuccessfulPayment(Long orderId);
 
-    DtoPayment updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey);
-
-    DtoPayment refundPaymentItem(Long orderId, Long orderItemId) throws StripeException;
+    DtoPayment updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey, String paymentIntentId);
 
     void handleStripeWebhook(String payload, String sigHeader);
 }

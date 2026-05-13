@@ -9,7 +9,6 @@ import com.vendora.services.IPaymentService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import com.vendora.utils.RootEntity;
-import com.stripe.exception.StripeException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -50,15 +49,7 @@ public class RestPaymentControllerImpl extends RestBaseController implements IRe
             @PathVariable Long orderId,
             @RequestParam PaymentStatus newStatus,
             @RequestParam(required = false) String transactionKey) {
-        return ok(paymentService.updatePaymentStatus(orderId, newStatus, transactionKey));
-    }
-
-    @PostMapping("/refund/order/{orderId}/item/{orderItemId}")
-    @Override
-    public RootEntity<DtoPayment> refundPaymentItem(
-            @PathVariable Long orderId,
-            @PathVariable Long orderItemId) throws StripeException {
-        return ok(paymentService.refundPaymentItem(orderId, orderItemId));
+        return ok(paymentService.updatePaymentStatus(orderId, newStatus, transactionKey, null));
     }
 
     @PostMapping("/webhook")

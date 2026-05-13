@@ -182,6 +182,9 @@ public class OrderServiceImpl implements IOrderService {
         }
 
         subOrder.setStatus(status);
+        if (status == OrderStatus.DELIVERED) {
+            subOrder.setDeliveredAt(java.time.LocalDateTime.now());
+        }
         Order savedSubOrder = orderRepository.save(subOrder);
 
         if (subOrder.getParentOrder() != null) {
@@ -268,11 +271,31 @@ public class OrderServiceImpl implements IOrderService {
                 .map(Order::getStatus)
                 .toList();
 
-        boolean allSame = subStatuses.stream().allMatch(s -> s == subStatuses.get(0));
+        List<OrderStatus> activeStatuses = subStatuses.stream()
+                .filter(s -> s != OrderStatus.CANCELLED)
+                .toList();
 
+        if (activeStatuses.isEmpty()) {
+            masterOrder.setStatus(OrderStatus.CANCELLED);
+            orderRepository.save(masterOrder);
+            return;
+        }
+
+        boolean allSame = activeStatuses.stream().allMatch(s -> s == activeStatuses.get(0));
         if (allSame) {
-            masterOrder.setStatus(subStatuses.get(0));
-        } else if (subStatuses.contains(OrderStatus.SHIPPED) || subStatuses.contains(OrderStatus.DELIVERED)) {
+            masterOrder.setStatus(activeStatuses.get(0));
+            orderRepository.save(masterOrder);
+            return;
+        }
+
+        boolean anyRefunded = activeStatuses.contains(OrderStatus.REFUNDED)
+                || activeStatuses.contains(OrderStatus.PARTIALLY_REFUNDED);
+
+        if (anyRefunded) {
+            masterOrder.setStatus(OrderStatus.PARTIALLY_REFUNDED);
+        } else if (activeStatuses.contains(OrderStatus.DELIVERED)) {
+            masterOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
+        } else if (activeStatuses.contains(OrderStatus.SHIPPED)) {
             masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
         } else {
             masterOrder.setStatus(OrderStatus.PENDING);

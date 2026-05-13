@@ -56,4 +56,7 @@ public class Order extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "address_id", nullable = false)
     private Address address;
+
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
 }
