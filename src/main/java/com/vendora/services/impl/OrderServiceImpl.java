@@ -143,7 +143,7 @@ public class OrderServiceImpl implements IOrderService {
         }
 
         orderRepository.save(order);
-        emailService.sendOrderCancellationEmail(order.getUser().getEmail(), orderId.toString(), "Your own choice");
+        emailService.sendOrderCancellationEmail(order.getUser().getEmail(), orderId.toString(), "Your own choice", order.getUser().getPreferredLanguage());
     }
 
     @Override

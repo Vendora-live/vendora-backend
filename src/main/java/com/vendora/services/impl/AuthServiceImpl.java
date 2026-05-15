@@ -23,6 +23,7 @@ import com.vendora.services.IEmailService;
 import com.vendora.services.IVerificationTokenService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -36,6 +37,7 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 @Transactional
+@Slf4j
 public class AuthServiceImpl implements IAuthService {
 
     private final UserRepository userRepository;
@@ -123,7 +125,7 @@ public class AuthServiceImpl implements IAuthService {
 
         VerificationToken verificationToken = verificationTokenService
                 .createToken(user, TokenType.EMAIL_VERIFICATION, 24 * 60);
-        emailService.sendVerificationEmail(user.getEmail(), verificationToken.getToken());
+        emailService.sendVerificationEmail(user.getEmail(), verificationToken.getToken(), user.getPreferredLanguage());
     }
 
     @Override
@@ -132,7 +134,18 @@ public class AuthServiceImpl implements IAuthService {
                 .findByToken(refreshTokenValue)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.REFRESH_TOKEN_NOT_FOUND, null)));
 
-        if (stored.isRevoked() || stored.isExpired()) {
+        if (stored.isRevoked()) {
+            if (stored.getReplacedBy() != null) {
+                // Bu token daha önce rotation'da kullanılmış — eski token tekrar sunuluyor.
+                // Token çalınmış olabilir, kullanıcının tüm sessionlarını kapat.
+                log.warn("[Security] Refresh token reuse detected for user: {}", stored.getUser().getEmail());
+                refreshTokenRepository.revokeAllByUser(stored.getUser(), LocalDateTime.now());
+                throw new BaseException(new ErrorMessage(MessageType.REFRESH_TOKEN_REUSE_DETECTED, null));
+            }
+            throw new BaseException(new ErrorMessage(MessageType.REFRESH_TOKEN_IS_EXPIRED, null));
+        }
+
+        if (stored.isExpired()) {
             throw new BaseException(new ErrorMessage(MessageType.REFRESH_TOKEN_IS_EXPIRED, null));
         }
 
@@ -176,7 +189,7 @@ public class AuthServiceImpl implements IAuthService {
         User user = verificationToken.getUser();
         user.setActive(true);
         userRepository.save(user);
-        emailService.sendWelcomeEmail(user.getEmail());
+        emailService.sendWelcomeEmail(user.getEmail(), user.getPreferredLanguage());
 
         verificationTokenService.markAsUsed(verificationToken);
     }
@@ -187,7 +200,7 @@ public class AuthServiceImpl implements IAuthService {
                 .ifPresent(user -> {
                     VerificationToken resetToken = verificationTokenService
                             .createToken(user, TokenType.PASSWORD_RESET, 15);
-                    emailService.sendPasswordResetEmail(user.getEmail(), resetToken.getToken());
+                    emailService.sendPasswordResetEmail(user.getEmail(), resetToken.getToken(), user.getPreferredLanguage());
                 });
     }
 

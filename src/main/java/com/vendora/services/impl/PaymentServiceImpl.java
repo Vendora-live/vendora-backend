@@ -213,7 +213,8 @@ public class PaymentServiceImpl implements IPaymentService {
                     emailService.sendNewOrderNotificationToStore(
                             subOrder.getStore().getOwner().getEmail(),
                             masterOrder.getId().toString(),
-                            subOrder.getOrderItems()
+                            subOrder.getOrderItems(),
+                            subOrder.getStore().getOwner().getPreferredLanguage()
                     );
                 }
             }
@@ -225,7 +226,8 @@ public class PaymentServiceImpl implements IPaymentService {
                 masterOrder.getUser().getEmail(),
                 masterOrder.getId().toString(),
                 masterOrder.getGrandTotal(),
-                allItems
+                allItems,
+                masterOrder.getUser().getPreferredLanguage()
         );
     }
 

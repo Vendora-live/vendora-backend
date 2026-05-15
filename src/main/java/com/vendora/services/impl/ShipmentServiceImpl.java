@@ -75,7 +75,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         updateMasterStatus(childOrder.getParentOrder());
 
-        emailService.sendShipmentCreatedEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), trackingNumber, "UPS");
+        emailService.sendShipmentCreatedEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), trackingNumber, "UPS", childOrder.getUser().getPreferredLanguage());
 
         return shipmentMapper.toDto(shipmentRepository.save(shipment));
     }
@@ -98,7 +98,7 @@ public class ShipmentServiceImpl implements IShipmentService {
             if (allDelivered) {
                 childOrder.setStatus(OrderStatus.DELIVERED);
                 childOrder.setDeliveredAt(LocalDateTime.now());
-                emailService.sendOrderDeliveredEmail(childOrder.getUser().getEmail(), childOrder.getId().toString());
+                emailService.sendOrderDeliveredEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), childOrder.getUser().getPreferredLanguage());
             } else {
                 childOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
             }

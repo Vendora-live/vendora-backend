@@ -7,6 +7,7 @@ public enum MessageType {
 
     // Auth
     REFRESH_TOKEN_IS_EXPIRED("1009", "Refresh token is expired or revoked, please login the system again."),
+    REFRESH_TOKEN_REUSE_DETECTED("1099", "Security alert: suspicious activity detected. All sessions have been terminated. Please login again."),
     USER_NOT_FOUND("1001", "With this ID user not found"),
     USER_NOT_FOUND_BY_EMAIL("1002", "With this email user not found"),
     EMAIL_ALREADY_EXISTS("1008", "This email already registered in the system."),
