@@ -74,6 +74,9 @@ public class SecurityConfig {
                         // swagger
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
+                        // product questions (list is public)
+                        .requestMatchers(HttpMethod.GET, "/api/questions/product/**").permitAll()
+
                         // payment
                         .requestMatchers("/api/payments/webhook").permitAll()
 
@@ -81,6 +84,16 @@ public class SecurityConfig {
                         .requestMatchers("/api/refunds/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/refunds/store/**").hasRole("CORPORATE")
                         .requestMatchers("/api/refunds/**").hasAnyRole("INDIVIDUAL", "CORPORATE", "ADMIN")
+
+                        // wishlists
+                        .requestMatchers("/api/wishlists/**").hasRole("INDIVIDUAL")
+
+                        // coupons
+                        .requestMatchers(HttpMethod.GET, "/api/coupons/my-store").hasRole("CORPORATE")
+                        .requestMatchers(HttpMethod.POST, "/api/coupons").hasRole("CORPORATE")
+                        .requestMatchers(HttpMethod.POST, "/api/coupons/apply").hasRole("INDIVIDUAL")
+                        .requestMatchers(HttpMethod.DELETE, "/api/coupons/remove").hasRole("INDIVIDUAL")
+                        .requestMatchers(HttpMethod.DELETE, "/api/coupons/**").hasAnyRole("CORPORATE", "ADMIN")
 
                         .anyRequest().authenticated()
                 )

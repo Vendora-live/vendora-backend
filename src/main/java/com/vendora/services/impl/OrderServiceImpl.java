@@ -2,6 +2,7 @@ package com.vendora.services.impl;
 
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
+import com.vendora.dto.response.DtoSseNotification;
 import com.vendora.entities.*;
 import com.vendora.mapper.OrderMapper;
 import com.vendora.enums.OrderStatus;
@@ -14,6 +15,7 @@ import com.vendora.services.ICartService;
 import com.vendora.services.IEmailService;
 import com.vendora.services.IOrderService;
 import com.vendora.services.IProductService;
+import com.vendora.services.SseEmitterService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -41,8 +43,11 @@ public class OrderServiceImpl implements IOrderService {
     private final StoreRepository storeRepository;
     private final PaymentRepository paymentRepository;
     private final AddressRepository addressRepository;
+    private final CouponRepository couponRepository;
+    private final CouponUsageRepository couponUsageRepository;
     private final IEmailService emailService;
     private final OrderMapper orderMapper;
+    private final SseEmitterService sseEmitterService;
 
     @Override
     @Transactional
@@ -59,16 +64,25 @@ public class OrderServiceImpl implements IOrderService {
             throw new BaseException(new ErrorMessage(MessageType.ADDRESS_USER_MISMATCH, address.getId().toString()));
         }
 
+        BigDecimal discount = cart.getDiscountAmount() != null ? cart.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal subtotal = cart.getTotalPrice();
+        BigDecimal grandTotal = subtotal.subtract(discount).max(BigDecimal.ZERO);
+
         Order masterOrder = new Order();
         masterOrder.setUser(cart.getUser());
         masterOrder.setOrderDate(LocalDateTime.now());
         masterOrder.setStatus(OrderStatus.PENDING);
-        masterOrder.setGrandTotal(cart.getTotalPrice());
+        masterOrder.setSubtotal(subtotal);
+        masterOrder.setDiscountAmount(discount);
+        masterOrder.setGrandTotal(grandTotal);
+        masterOrder.setAppliedCouponCode(cart.getAppliedCouponCode());
         masterOrder.setSubOrders(new ArrayList<>());
         masterOrder.setAddress(address);
 
         Map<Long, List<CartItem>> itemsByStore = cart.getCartItems().stream()
                 .collect(Collectors.groupingBy(item -> item.getProduct().getStore().getId()));
+
+        List<Long> sellerIds = new ArrayList<>();
 
         for (Map.Entry<Long, List<CartItem>> entry : itemsByStore.entrySet()) {
             Long storeId = entry.getKey();
@@ -76,12 +90,30 @@ public class OrderServiceImpl implements IOrderService {
 
             Order subOrder = createSubOrder(masterOrder, storeId, storeItems);
             masterOrder.getSubOrders().add(subOrder);
+            sellerIds.add(subOrder.getStore().getOwner().getId());
         }
 
         Order savedMaster = orderRepository.save(masterOrder);
 
+        if (cart.getAppliedCouponCode() != null) {
+            couponRepository.findByCodeIgnoreCase(cart.getAppliedCouponCode()).ifPresent(coupon -> {
+                coupon.setUsageCount(coupon.getUsageCount() + 1);
+                couponRepository.save(coupon);
+
+                CouponUsage usage = new CouponUsage();
+                usage.setCoupon(coupon);
+                usage.setUser(cart.getUser());
+                usage.setOrderId(savedMaster.getId());
+                couponUsageRepository.save(usage);
+            });
+        }
+
         updateStocks(cart.getCartItems());
         cartService.clearCart(userId);
+
+        sellerIds.forEach(sellerId ->
+                sseEmitterService.sendToUser(sellerId, "NEW_ORDER",
+                        new DtoSseNotification("NEW_ORDER", "You have a new order!")));
 
         return orderMapper.toDto(savedMaster);
     }
@@ -190,6 +222,9 @@ public class OrderServiceImpl implements IOrderService {
         if (subOrder.getParentOrder() != null) {
             updateMasterOrderStatus(subOrder.getParentOrder());
         }
+
+        sseEmitterService.sendToUser(savedSubOrder.getUser().getId(), "ORDER_STATUS_UPDATED",
+                new DtoSseNotification("ORDER_STATUS_UPDATED", status.name()));
 
         return orderMapper.toDto(savedSubOrder);
     }

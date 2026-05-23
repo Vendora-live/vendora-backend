@@ -15,4 +15,7 @@ public class DtoCart extends BaseDto {
     private List<DtoCartItem> items = new ArrayList<>();
     private BigDecimal totalPrice;
     private int totalItems;
+    private String appliedCouponCode;
+    private BigDecimal discountAmount;
+    private BigDecimal finalTotal;
 }

@@ -1,0 +1,24 @@
+package com.vendora.dto.response;
+
+import com.vendora.dto.BaseDto;
+import com.vendora.enums.CouponType;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Data
+@EqualsAndHashCode(callSuper = true)
+public class DtoCouponResponse extends BaseDto {
+    private String code;
+    private CouponType type;
+    private BigDecimal discountValue;
+    private BigDecimal minOrderAmount;
+    private LocalDateTime expiryDate;
+    private Integer usageLimit;
+    private int usageCount;
+    private boolean active;
+    private Long storeId;
+    private String storeName;
+}

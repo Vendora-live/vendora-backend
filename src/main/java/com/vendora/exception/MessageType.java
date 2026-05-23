@@ -90,6 +90,21 @@ public enum MessageType {
     USER_ALREADY_REVIEWED_PRODUCT("9003", "You already reviewed this product."),
     CAN_NOT_REVIEW_THIS_PRODUCT("9004", "To be able to review this product, you must have purchased and received it."),
 
+    // Wishlist
+    WISHLIST_ALREADY_EXISTS("11001", "This product is already in your wishlist."),
+    WISHLIST_ITEM_NOT_FOUND("11002", "Wishlist item not found."),
+    WISHLIST_ITEM_NOT_OWNED("11003", "This wishlist item does not belong to you."),
+
+    // Coupon
+    COUPON_NOT_FOUND("12001", "Coupon not found."),
+    COUPON_EXPIRED("12002", "This coupon has expired."),
+    COUPON_USAGE_LIMIT_REACHED("12003", "This coupon has reached its usage limit."),
+    COUPON_ALREADY_USED("12004", "You have already used this coupon."),
+    COUPON_MIN_ORDER_NOT_MET("12005", "Minimum order amount not met for this coupon."),
+    COUPON_INACTIVE("12006", "This coupon is no longer active."),
+    COUPON_CODE_EXISTS("12007", "A coupon with this code already exists."),
+    COUPON_NOT_OWNED("12008", "This coupon does not belong to your store."),
+
     // Chat History
     CHAT_NOT_FOUND("9501", "Chat history not found!"),
 
@@ -102,6 +117,11 @@ public enum MessageType {
     REFUND_STORE_MISMATCH("10006", "This refund request does not belong to your store."),
     REFUND_STRIPE_FAILED("10007", "Stripe refund processing failed."),
     REFUND_NOT_ITEM_OWNER("10008", "This order item does not belong to you."),
+
+    // Questions
+    QUESTION_NOT_FOUND("11001", "Question not found."),
+    QUESTION_ALREADY_ANSWERED("11002", "This question has already been answered."),
+    QUESTION_STORE_MISMATCH("11003", "This question does not belong to your store."),
 
     // General
     GENERAL_EXCEPTION("9999", "A general error occur.");

@@ -15,6 +15,9 @@ public class DtoOrder extends BaseDto {
 
     private OrderStatus status;
     private BigDecimal grandTotal;
+    private BigDecimal subtotal;
+    private BigDecimal discountAmount;
+    private String appliedCouponCode;
     private LocalDateTime orderDate;
     private Long storeId;
     private String storeName;

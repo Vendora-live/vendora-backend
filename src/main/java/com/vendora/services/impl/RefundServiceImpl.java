@@ -7,6 +7,7 @@ import com.stripe.param.RefundCreateParams;
 import com.vendora.dto.request.DtoRefundRequest;
 import com.vendora.dto.request.DtoRejectRefundRequest;
 import com.vendora.dto.response.DtoRefundResponse;
+import com.vendora.dto.response.DtoSseNotification;
 import com.vendora.entities.*;
 import com.vendora.enums.OrderStatus;
 import com.vendora.enums.PaymentStatus;
@@ -18,6 +19,7 @@ import com.vendora.mapper.RefundRequestMapper;
 import com.vendora.repositories.*;
 import com.vendora.services.IProductService;
 import com.vendora.services.IRefundService;
+import com.vendora.services.SseEmitterService;
 import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -42,6 +44,7 @@ public class RefundServiceImpl implements IRefundService {
     private final UserRepository userRepository;
     private final RefundRequestMapper refundRequestMapper;
     private final IProductService productService;
+    private final SseEmitterService sseEmitterService;
 
     @Value("${stripe.secret.key}")
     private String stripeSecretKey;
@@ -149,6 +152,9 @@ public class RefundServiceImpl implements IRefundService {
         updateSubOrderRefundStatus(refundRequest.getSubOrder());
         updatePaymentRefundStatus(payment, masterOrder);
 
+        sseEmitterService.sendToUser(refundRequest.getUser().getId(), "REFUND_APPROVED",
+                new DtoSseNotification("REFUND_APPROVED", "Your refund request has been approved."));
+
         return refundRequestMapper.toDto(refundRequest);
     }
 
@@ -160,7 +166,10 @@ public class RefundServiceImpl implements IRefundService {
         refundRequest.setStatus(RefundRequestStatus.REJECTED);
         refundRequest.setRejectionReason(request.getRejectionReason());
 
-        return refundRequestMapper.toDto(refundRequestRepository.save(refundRequest));
+        DtoRefundResponse response = refundRequestMapper.toDto(refundRequestRepository.save(refundRequest));
+        sseEmitterService.sendToUser(refundRequest.getUser().getId(), "REFUND_REJECTED",
+                new DtoSseNotification("REFUND_REJECTED", "Your refund request has been rejected."));
+        return response;
     }
 
     @Override

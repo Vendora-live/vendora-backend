@@ -27,6 +27,10 @@ public class CartMapper {
             totalItems += item.getQuantity();
         }
         dto.setTotalItems(totalItems);
+
+        BigDecimal discount = cart.getDiscountAmount() != null ? cart.getDiscountAmount() : BigDecimal.ZERO;
+        dto.setDiscountAmount(discount);
+        dto.setFinalTotal(cart.getTotalPrice().subtract(discount).max(BigDecimal.ZERO));
         return dto;
     }
 

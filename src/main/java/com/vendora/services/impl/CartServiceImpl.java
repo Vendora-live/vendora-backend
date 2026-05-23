@@ -6,13 +6,16 @@ import com.vendora.dto.request.DtoCartItemRequest;
 import com.vendora.dto.response.DtoCart;
 import com.vendora.entities.Cart;
 import com.vendora.entities.CartItem;
+import com.vendora.entities.Coupon;
 import com.vendora.entities.Product;
 import com.vendora.entities.User;
+import com.vendora.enums.CouponType;
 import com.vendora.mapper.CartMapper;
 import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.CartRepository;
+import com.vendora.repositories.CouponRepository;
 import com.vendora.repositories.ProductRepository;
 import com.vendora.repositories.UserRepository;
 import com.vendora.services.ICartService;
@@ -27,7 +30,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +45,7 @@ public class CartServiceImpl implements ICartService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final CartMapper cartMapper;
+    private final CouponRepository couponRepository;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
 
@@ -132,6 +138,8 @@ public class CartServiceImpl implements ICartService {
         Cart cart = getCart(userId);
         cart.getCartItems().clear();
         cart.setTotalPrice(BigDecimal.ZERO);
+        cart.setAppliedCouponCode(null);
+        cart.setDiscountAmount(BigDecimal.ZERO);
         cartRepository.save(cart);
         redisTemplate.delete(CART_KEY_PREFIX + userId);
     }
@@ -190,6 +198,32 @@ public class CartServiceImpl implements ICartService {
                 .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         cart.setTotalPrice(total);
+
+        if (cart.getAppliedCouponCode() != null) {
+            couponRepository.findByCodeIgnoreCase(cart.getAppliedCouponCode()).ifPresentOrElse(coupon -> {
+                boolean expired = coupon.getExpiryDate() != null && coupon.getExpiryDate().isBefore(LocalDateTime.now());
+                if (!coupon.isActive() || expired) {
+                    cart.setAppliedCouponCode(null);
+                    cart.setDiscountAmount(BigDecimal.ZERO);
+                    return;
+                }
+                BigDecimal storeSubtotal = cart.getCartItems().stream()
+                        .filter(item -> item.getProduct().getStore().getId().equals(coupon.getStore().getId()))
+                        .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal discount;
+                if (coupon.getType() == CouponType.PERCENTAGE) {
+                    discount = storeSubtotal.multiply(coupon.getDiscountValue())
+                            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                } else {
+                    discount = coupon.getDiscountValue().min(storeSubtotal);
+                }
+                cart.setDiscountAmount(discount);
+            }, () -> {
+                cart.setAppliedCouponCode(null);
+                cart.setDiscountAmount(BigDecimal.ZERO);
+            });
+        }
     }
 
     private void putCartInCache(String key, DtoCart dto) {

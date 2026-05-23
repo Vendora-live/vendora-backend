@@ -25,6 +25,12 @@ public class Cart extends BaseEntity{
     @Column(nullable = false)
     private BigDecimal totalPrice = BigDecimal.ZERO;
 
+    @Column(length = 50)
+    private String appliedCouponCode;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;

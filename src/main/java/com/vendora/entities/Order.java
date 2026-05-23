@@ -59,4 +59,13 @@ public class Order extends BaseEntity {
 
     @Column(name = "delivered_at")
     private LocalDateTime deliveredAt;
+
+    @Column(length = 50)
+    private String appliedCouponCode;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal subtotal;
 }
