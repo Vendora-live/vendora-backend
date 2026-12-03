@@ -94,10 +94,18 @@ public class PaymentServiceImpl implements IPaymentService {
         return session.getId();
     }
 
+    private Order getOwnedOrder(Long orderId, Long userId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
+        if (!order.getUser().getId().equals(userId)) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not access this order's payment."));
+        }
+        return order;
+    }
+
     @Override
-    public DtoPayment createPayment(DtoPaymentRequest request) {
-        Order order = orderRepository.findById(request.getOrderId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, request.getOrderId().toString())));
+    public DtoPayment createPayment(DtoPaymentRequest request, Long userId) {
+        Order order = getOwnedOrder(request.getOrderId(), userId);
 
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_ALREADY_CANCELLED, order.getId().toString()));
@@ -148,7 +156,8 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public DtoPayment findPaymentByOrderId(Long orderId) {
+    public DtoPayment findPaymentByOrderId(Long orderId, Long userId) {
+        getOwnedOrder(orderId, userId);
         Payment payment = paymentRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
 
@@ -156,7 +165,10 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public RestPageableEntity<DtoPayment> findPaymentsByUserId(Long userId, RestPageableRequest request) {
+    public RestPageableEntity<DtoPayment> findPaymentsByUserId(Long userId, Long callerId, RestPageableRequest request) {
+        if (!userId.equals(callerId)) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not view another user's payments."));
+        }
         if (request.getColumnName() == null || request.getColumnName().isEmpty()) {
             request.setColumnName("id");
             request.setAsc(false);
@@ -174,7 +186,8 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public boolean hasSuccessfulPayment(Long orderId) {
+    public boolean hasSuccessfulPayment(Long orderId, Long userId) {
+        getOwnedOrder(orderId, userId);
         return paymentRepository.findByOrderId(orderId).stream()
                 .anyMatch(p -> p.getStatus() == PaymentStatus.SUCCESS);
     }
@@ -236,9 +249,8 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public DtoPaymentIntentResponse createPaymentIntent(Long orderId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
+    public DtoPaymentIntentResponse createPaymentIntent(Long orderId, Long userId) {
+        Order order = getOwnedOrder(orderId, userId);
 
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_ALREADY_CANCELLED, orderId.toString()));

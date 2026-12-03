@@ -7,19 +7,21 @@ import com.vendora.enums.PaymentStatus;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import com.vendora.utils.RootEntity;
+import org.springframework.security.core.userdetails.UserDetails;
+
 public interface IRestPaymentController {
 
-    RootEntity<DtoPayment> createPayment(DtoPaymentRequest request);
+    RootEntity<DtoPayment> createPayment(DtoPaymentRequest request, UserDetails userDetails);
 
-    RootEntity<DtoPayment> findPaymentByOrderId(Long orderId);
+    RootEntity<DtoPayment> findPaymentByOrderId(Long orderId, UserDetails userDetails);
 
-    RootEntity<RestPageableEntity<DtoPayment>> findPaymentsByUserId(Long userId, RestPageableRequest request);
+    RootEntity<RestPageableEntity<DtoPayment>> findPaymentsByUserId(Long userId, UserDetails userDetails, RestPageableRequest request);
 
-    RootEntity<Boolean> hasSuccessfulPayment(Long orderId);
+    RootEntity<Boolean> hasSuccessfulPayment(Long orderId, UserDetails userDetails);
 
     RootEntity<DtoPayment> updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey);
 
     RootEntity<Void> handleStripeWebhook(String payload, String sigHeader);
 
-    RootEntity<DtoPaymentIntentResponse> createPaymentIntent(Long orderId);
+    RootEntity<DtoPaymentIntentResponse> createPaymentIntent(Long orderId, UserDetails userDetails);
 }

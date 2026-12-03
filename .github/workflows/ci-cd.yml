@@ -27,8 +27,7 @@ jobs:
           cache: 'maven'
 
       - name: Run unit tests
-        run: mvn test -Dspring.profiles.active=test -Dsurefire.excludes="**/*IntegrationTest.java,**/BaseIntegrationTest.java" --no-transfer-progress
-        working-directory: vendora-backend
+        run: mvn test -Dspring.profiles.active=test -Dtest='!**/integration/**' --no-transfer-progress
         env:
           JWT_SECRET: dGhpcyBpcyBhIHRlc3Qgc2VjcmV0IGtleSBmb3IgdW5pdCB0ZXN0aW5nIG9ubHk=
           STRIPE_SECRET_KEY: sk_test_dummy
@@ -36,14 +35,13 @@ jobs:
 
       - name: Run integration tests (Testcontainers)
         run: mvn test -Dtest="**/*IntegrationTest" --no-transfer-progress
-        working-directory: vendora-backend
 
       - name: Upload JaCoCo coverage report
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: backend-coverage
-          path: vendora-backend/target/site/jacoco/
+          path: target/site/jacoco/
 
   # ── 2. BUILD & PUSH (sadece test geçerse) ────────────────────────────────────
   build-push:
