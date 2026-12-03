@@ -3,6 +3,7 @@ package com.vendora.controllers.impl;
 import com.vendora.controllers.IRestProductController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoProductRequest;
+import com.vendora.dto.response.DtoBulkImportResponse;
 import com.vendora.dto.response.DtoProduct;
 import com.vendora.dto.response.DtoProductImage;
 import com.vendora.entities.User;
@@ -12,12 +13,16 @@ import com.vendora.utils.RestPageableRequest;
 import com.vendora.utils.RootEntity;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
@@ -33,6 +38,31 @@ public class RestProductControllerImpl extends RestBaseController implements IRe
     public RootEntity<DtoProduct> createProduct(@Valid @RequestBody DtoProductRequest input, @AuthenticationPrincipal UserDetails userDetails) {
         Long userId = ((User) userDetails).getId();
         return ok(productService.createProduct(input, userId));
+    }
+
+    @PostMapping("/bulk-import")
+    @PreAuthorize("hasRole('CORPORATE')")
+    @Override
+    public RootEntity<DtoBulkImportResponse> bulkImportProducts(
+            @RequestParam("file") MultipartFile csvFile,
+            @RequestParam("storeId") Long storeId,
+            @AuthenticationPrincipal UserDetails userDetails) {
+        Long userId = ((User) userDetails).getId();
+        return ok(productService.bulkImportProducts(csvFile, storeId, userId));
+    }
+
+    @GetMapping("/csv-template")
+    @PreAuthorize("hasRole('CORPORATE')")
+    @Override
+    public ResponseEntity<byte[]> downloadCsvTemplate() {
+        String csv = "name,sku,description,unitPrice,stockQuantity,categoryId\n" +
+                     "Sample Product,SKU-001,Product description here,99.99,100,\n" +
+                     "Another Product,SKU-002,Another description,49.99,50,1\n";
+        byte[] bytes = csv.getBytes(StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"vendora_products_template.csv\"")
+                .contentType(MediaType.parseMediaType("text/csv"))
+                .body(bytes);
     }
 
     @GetMapping("/{id}")

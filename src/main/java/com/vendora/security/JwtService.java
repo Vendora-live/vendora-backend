@@ -35,6 +35,25 @@ public class JwtService {
         return buildToken(userDetails, accessTokenExpiry);
     }
 
+    public String generatePending2faToken(UserDetails userDetails) {
+        return Jwts.builder()
+                .subject(userDetails.getUsername())
+                .claim("2fa_pending", true)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 5 * 60 * 1000L))
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public boolean isPendingTwoFactorToken(String token) {
+        try {
+            Boolean pending = extractClaim(token, claims -> claims.get("2fa_pending", Boolean.class));
+            return Boolean.TRUE.equals(pending);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public String generateRefreshTokenValue() {
         return UUID.randomUUID().toString();
     }

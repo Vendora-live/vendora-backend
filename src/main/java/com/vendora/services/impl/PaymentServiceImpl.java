@@ -23,9 +23,13 @@ import com.vendora.utils.RestPageableRequest;
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
+import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.net.Webhook;
+import com.vendora.dto.response.DtoPaymentIntentResponse;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -232,6 +236,51 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
+    public DtoPaymentIntentResponse createPaymentIntent(Long orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BaseException(new ErrorMessage(MessageType.ORDER_ALREADY_CANCELLED, orderId.toString()));
+        }
+
+        paymentRepository.findByOrderId(orderId).ifPresent(p -> {
+            if (p.getStatus() == PaymentStatus.SUCCESS
+                    || p.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
+                    || p.getStatus() == PaymentStatus.REFUNDED) {
+                throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
+            }
+        });
+
+        try {
+            Stripe.apiKey = stripeSecretKey;
+
+            PaymentIntentCreateParams params = PaymentIntentCreateParams.builder()
+                    .setAmount(order.getGrandTotal().multiply(BigDecimal.valueOf(100)).longValue())
+                    .setCurrency("try")
+                    .setReceiptEmail(order.getUser().getEmail())
+                    .putMetadata("orderId", orderId.toString())
+                    .build();
+
+            PaymentIntent intent = PaymentIntent.create(params);
+
+            Payment payment = paymentRepository.findByOrderId(orderId).orElse(new Payment());
+            payment.setOrder(order);
+            payment.setAmount(order.getGrandTotal());
+            payment.setPaymentMethod(PaymentMethod.CREDIT_CARD);
+            payment.setTransactionKey(intent.getId());
+            payment.setStatus(PaymentStatus.PENDING);
+            if (payment.getCreatedAt() == null) payment.setCreatedAt(LocalDateTime.now());
+            payment.setUpdatedAt(LocalDateTime.now());
+            paymentRepository.save(payment);
+
+            return new DtoPaymentIntentResponse(intent.getClientSecret(), intent.getId());
+        } catch (StripeException e) {
+            throw new RuntimeException("Stripe payment intent creation failed", e);
+        }
+    }
+
+    @Override
     public void handleStripeWebhook(String payload, String sigHeader) {
         try {
             Stripe.apiKey = stripeSecretKey;
@@ -252,6 +301,17 @@ public class PaymentServiceImpl implements IPaymentService {
                         String orderIdStr = session.getMetadata().get("orderId");
                         if (orderIdStr != null) {
                             updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.FAILED, session.getId(), null);
+                        }
+                    }
+                }
+                case "payment_intent.succeeded" -> {
+                    // Mobile Payment Sheet akışından gelen onay
+                    StripeObject obj = event.getData().getObject();
+                    if (obj instanceof PaymentIntent intent) {
+                        String orderIdStr = intent.getMetadata().get("orderId");
+                        if (orderIdStr != null) {
+                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.SUCCESS,
+                                    intent.getId(), intent.getId());
                         }
                     }
                 }

@@ -95,6 +95,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/coupons/remove").hasRole("INDIVIDUAL")
                         .requestMatchers(HttpMethod.DELETE, "/api/coupons/**").hasAnyRole("CORPORATE", "ADMIN")
 
+                        // store reviews (GET public, POST individual)
+                        .requestMatchers(HttpMethod.GET, "/api/store-reviews/store/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/store-reviews").hasRole("INDIVIDUAL")
+                        .requestMatchers(HttpMethod.GET, "/api/store-reviews/my").hasRole("INDIVIDUAL")
+
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session ->

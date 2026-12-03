@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestCustomerProfileController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoCustomerProfileRequest;
 import com.vendora.dto.response.DtoCustomerProfile;
-import com.vendora.entities.User;
 import com.vendora.enums.MembershipType;
 import com.vendora.services.ICustomerProfileService;
 import com.vendora.utils.RootEntity;
@@ -39,7 +38,4 @@ public class RestCustomerProfileControllerImpl extends RestBaseController implem
         return ok(profileService.upgradeMembershipType(getUserIdByToken(userDetails), type));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

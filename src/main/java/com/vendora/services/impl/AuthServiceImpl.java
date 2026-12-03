@@ -4,6 +4,7 @@ import com.vendora.dto.request.DtoForgotPasswordRequest;
 import com.vendora.dto.request.DtoLoginRequest;
 import com.vendora.dto.request.DtoRegisterRequest;
 import com.vendora.dto.request.DtoResetPasswordRequest;
+import com.vendora.dto.request.DtoVerifyTotpRequest;
 import com.vendora.dto.response.DtoAuthResponse;
 import com.vendora.entities.*;
 import com.vendora.enums.AuthProvider;
@@ -20,7 +21,9 @@ import com.vendora.repositories.UserRepository;
 import com.vendora.security.JwtService;
 import com.vendora.services.IAuthService;
 import com.vendora.services.IEmailService;
+import com.vendora.services.ITwoFactorService;
 import com.vendora.services.IVerificationTokenService;
+import io.jsonwebtoken.JwtException;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +52,7 @@ public class AuthServiceImpl implements IAuthService {
     private final IEmailService emailService;
     private final CartRepository cartRepository;
     private final CustomerProfileRepository customerProfileRepository;
+    private final ITwoFactorService twoFactorService;
 
     @Override
     public DtoAuthResponse login(DtoLoginRequest request) {
@@ -64,24 +68,12 @@ public class AuthServiceImpl implements IAuthService {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, request.getEmail())));
 
-        refreshTokenRepository.revokeAllByUser(user, LocalDateTime.now());
-
-        RefreshToken refreshToken = new RefreshToken();
-        refreshToken.setToken(jwtService.generateRefreshTokenValue());
-        refreshToken.setUser(user);
-        refreshToken.setExpiresAt(jwtService.getRefreshTokenExpiry());
-        refreshTokenRepository.save(refreshToken);
-
-        String accessToken = jwtService.generateAccessToken(user);
-
-        Long storeId = null;
-        if (user.getRoleType() == RoleType.CORPORATE && user.getStore() != null) {
-            storeId = user.getStore().getId();
+        if (user.isTwoFactorEnabled()) {
+            String pendingToken = jwtService.generatePending2faToken(user);
+            return DtoAuthResponse.pending2fa(pendingToken);
         }
 
-        return new DtoAuthResponse(accessToken, refreshToken.getToken(), user.getRoleType(),
-                user.getId(), storeId, user.getEmail(),
-                user.getPreferredTheme(), user.getPreferredLanguage());
+        return buildFullAuthResponse(user);
     }
 
     @Override
@@ -161,12 +153,8 @@ public class AuthServiceImpl implements IAuthService {
 
         User refreshedUser = stored.getUser();
         String newAccessToken = jwtService.generateAccessToken(refreshedUser);
-
-        Long storeId = null;
-        if (refreshedUser.getRoleType() == RoleType.CORPORATE && refreshedUser.getStore() != null) {
-            storeId = refreshedUser.getStore().getId();
-        }
-
+        Long storeId = refreshedUser.getRoleType() == RoleType.CORPORATE && refreshedUser.getStore() != null
+                ? refreshedUser.getStore().getId() : null;
         return new DtoAuthResponse(newAccessToken, newRefreshToken.getToken(), refreshedUser.getRoleType(),
                 refreshedUser.getId(), storeId, refreshedUser.getEmail(),
                 refreshedUser.getPreferredTheme(), refreshedUser.getPreferredLanguage());
@@ -219,5 +207,50 @@ public class AuthServiceImpl implements IAuthService {
         userRepository.save(user);
 
         verificationTokenService.markAsUsed(verificationToken);
+    }
+
+    @Override
+    public DtoAuthResponse verifyTotp(DtoVerifyTotpRequest request) {
+        String email;
+        try {
+            if (jwtService.isPendingTwoFactorToken(request.getPendingToken())) {
+                email = jwtService.extractUsername(request.getPendingToken());
+            } else {
+                throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_PENDING_TOKEN_INVALID, null));
+            }
+        } catch (JwtException e) {
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_PENDING_TOKEN_INVALID, null));
+        }
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND_BY_EMAIL, email)));
+
+        if (!user.isTwoFactorEnabled() || user.getTotpSecret() == null) {
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_NOT_ENABLED, null));
+        }
+
+        if (!twoFactorService.verifyCode(user.getTotpSecret(), request.getCode())) {
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_INVALID_CODE, null));
+        }
+
+        return buildFullAuthResponse(user);
+    }
+
+    private DtoAuthResponse buildFullAuthResponse(User user) {
+        refreshTokenRepository.revokeAllByUser(user, LocalDateTime.now());
+
+        RefreshToken refreshToken = new RefreshToken();
+        refreshToken.setToken(jwtService.generateRefreshTokenValue());
+        refreshToken.setUser(user);
+        refreshToken.setExpiresAt(jwtService.getRefreshTokenExpiry());
+        refreshTokenRepository.save(refreshToken);
+
+        String accessToken = jwtService.generateAccessToken(user);
+        Long storeId = user.getRoleType() == RoleType.CORPORATE && user.getStore() != null
+                ? user.getStore().getId() : null;
+
+        return new DtoAuthResponse(accessToken, refreshToken.getToken(), user.getRoleType(),
+                user.getId(), storeId, user.getEmail(),
+                user.getPreferredTheme(), user.getPreferredLanguage());
     }
 }

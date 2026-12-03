@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestReviewController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoReviewRequest;
 import com.vendora.dto.response.DtoReview;
-import com.vendora.entities.User;
 import com.vendora.services.IReviewService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -88,7 +87,4 @@ public class RestReviewControllerImpl extends RestBaseController implements IRes
         return ok();
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

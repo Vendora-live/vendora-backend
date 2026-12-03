@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestWishlistController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoAddToWishlistRequest;
 import com.vendora.dto.response.DtoWishlistResponse;
-import com.vendora.entities.User;
 import com.vendora.services.IWishlistService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -71,7 +70,4 @@ public class RestWishlistControllerImpl extends RestBaseController implements IR
         return ok(wishlistService.getMyProductIds(getUserIdByToken(userDetails)));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestOrderController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
-import com.vendora.entities.User;
 import com.vendora.enums.OrderStatus;
 import com.vendora.services.IOrderService;
 import com.vendora.utils.RestPageableEntity;
@@ -74,7 +73,4 @@ public class RestOrderControllerImpl extends RestBaseController implements IRest
         return ok(orderService.findAllOrders(request));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

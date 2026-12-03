@@ -4,6 +4,7 @@ import com.vendora.dto.request.DtoForgotPasswordRequest;
 import com.vendora.dto.request.DtoLoginRequest;
 import com.vendora.dto.request.DtoRegisterRequest;
 import com.vendora.dto.request.DtoResetPasswordRequest;
+import com.vendora.dto.request.DtoVerifyTotpRequest;
 import com.vendora.dto.response.DtoAuthResponse;
 
 public interface IAuthService {
@@ -21,4 +22,6 @@ public interface IAuthService {
     void forgotPassword(DtoForgotPasswordRequest request);
 
     void resetPassword(DtoResetPasswordRequest request);
+
+    DtoAuthResponse verifyTotp(DtoVerifyTotpRequest request);
 }

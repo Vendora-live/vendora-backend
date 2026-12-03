@@ -1,6 +1,7 @@
 package com.vendora.services;
 
 import com.vendora.dto.request.DtoProductRequest;
+import com.vendora.dto.response.DtoBulkImportResponse;
 import com.vendora.dto.response.DtoProduct;
 import com.vendora.dto.response.DtoProductImage;
 import com.vendora.utils.RestPageableEntity;
@@ -12,6 +13,8 @@ import java.util.List;
 public interface IProductService {
 
     DtoProduct createProduct(DtoProductRequest input, Long authenticatedUserId);
+
+    DtoBulkImportResponse bulkImportProducts(MultipartFile csvFile, Long storeId, Long userId);
 
     DtoProduct findProductById(Long id);
 

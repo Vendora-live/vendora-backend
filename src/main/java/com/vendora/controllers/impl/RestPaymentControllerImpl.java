@@ -4,6 +4,7 @@ import com.vendora.controllers.IRestPaymentController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoPaymentRequest;
 import com.vendora.dto.response.DtoPayment;
+import com.vendora.dto.response.DtoPaymentIntentResponse;
 import com.vendora.enums.PaymentStatus;
 import com.vendora.services.IPaymentService;
 import com.vendora.utils.RestPageableEntity;
@@ -59,5 +60,11 @@ public class RestPaymentControllerImpl extends RestBaseController implements IRe
             @RequestHeader("Stripe-Signature") String sigHeader) {
         paymentService.handleStripeWebhook(payload, sigHeader);
         return ok();
+    }
+
+    @PostMapping("/payment-intent")
+    @Override
+    public RootEntity<DtoPaymentIntentResponse> createPaymentIntent(@RequestParam Long orderId) {
+        return ok(paymentService.createPaymentIntent(orderId));
     }
 }

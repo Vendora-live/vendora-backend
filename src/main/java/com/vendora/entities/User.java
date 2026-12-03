@@ -41,6 +41,11 @@ public class User extends BaseEntity implements UserDetails {
     @Column(nullable = false, columnDefinition = "varchar(255) not null default 'tr'")
     private String preferredLanguage = "tr";
 
+    private String totpSecret;
+
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean twoFactorEnabled = false;
+
     @OneToOne(mappedBy = "owner", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private Store store;
 

@@ -5,7 +5,6 @@ import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoRefundRequest;
 import com.vendora.dto.request.DtoRejectRefundRequest;
 import com.vendora.dto.response.DtoRefundResponse;
-import com.vendora.entities.User;
 import com.vendora.services.IRefundService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -80,7 +79,4 @@ public class RestRefundControllerImpl extends RestBaseController implements IRes
         return ok(refundService.getAllRefundRequests(request));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

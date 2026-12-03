@@ -6,7 +6,6 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 @Data
-@AllArgsConstructor
 @NoArgsConstructor
 public class DtoAuthResponse {
     private String accessToken;
@@ -17,4 +16,25 @@ public class DtoAuthResponse {
     private String email;
     private String preferredTheme;
     private String preferredLanguage;
+    private boolean requiresTwoFactor;
+    private String twoFactorPendingToken;
+
+    public DtoAuthResponse(String accessToken, String refreshToken, RoleType role, Long userId,
+                           Long storeId, String email, String preferredTheme, String preferredLanguage) {
+        this.accessToken = accessToken;
+        this.refreshToken = refreshToken;
+        this.role = role;
+        this.userId = userId;
+        this.storeId = storeId;
+        this.email = email;
+        this.preferredTheme = preferredTheme;
+        this.preferredLanguage = preferredLanguage;
+    }
+
+    public static DtoAuthResponse pending2fa(String pendingToken) {
+        DtoAuthResponse r = new DtoAuthResponse();
+        r.requiresTwoFactor = true;
+        r.twoFactorPendingToken = pendingToken;
+        return r;
+    }
 }

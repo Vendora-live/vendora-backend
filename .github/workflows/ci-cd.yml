@@ -10,8 +10,45 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  # ── 1. UNIT & INTEGRATION TESTS ─────────────────────────────────────────────
+  test:
+    name: Unit & Integration Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Run unit tests
+        run: mvn test -Dspring.profiles.active=test -Dsurefire.excludes="**/*IntegrationTest.java,**/BaseIntegrationTest.java" --no-transfer-progress
+        working-directory: vendora-backend
+        env:
+          JWT_SECRET: dGhpcyBpcyBhIHRlc3Qgc2VjcmV0IGtleSBmb3IgdW5pdCB0ZXN0aW5nIG9ubHk=
+          STRIPE_SECRET_KEY: sk_test_dummy
+          STRIPE_WEBHOOK_SECRET_KEY: whsec_dummy
+
+      - name: Run integration tests (Testcontainers)
+        run: mvn test -Dtest="**/*IntegrationTest" --no-transfer-progress
+        working-directory: vendora-backend
+
+      - name: Upload JaCoCo coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: vendora-backend/target/site/jacoco/
+
+  # ── 2. BUILD & PUSH (sadece test geçerse) ────────────────────────────────────
   build-push:
     name: Build & Push
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -45,6 +82,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # ── 3. DEPLOY (sadece main push'unda) ────────────────────────────────────────
   deploy:
     name: Deploy to Production
     needs: build-push
