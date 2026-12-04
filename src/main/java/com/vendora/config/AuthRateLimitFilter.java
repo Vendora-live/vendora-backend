@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -41,9 +42,17 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         String ip = extractIp(request);
         String key = KEY_PREFIX + rule.endpoint() + ":" + ip;
 
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1) {
-            redisTemplate.expire(key, rule.window());
+        Long count;
+        try {
+            count = redisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1) {
+                redisTemplate.expire(key, rule.window());
+            }
+        } catch (DataAccessException e) {
+            // Fail open: rate limiting is a safeguard, an outage must not block logins.
+            log.warn("[RateLimit] Redis unavailable, skipping limit for {}: {}", rule.endpoint(), e.getMessage());
+            filterChain.doFilter(request, response);
+            return;
         }
 
         if (count != null && count > rule.maxRequests()) {

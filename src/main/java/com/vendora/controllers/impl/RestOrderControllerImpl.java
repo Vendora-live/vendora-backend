@@ -40,8 +40,10 @@ public class RestOrderControllerImpl extends RestBaseController implements IRest
     @GetMapping("/{orderId}")
     @PreAuthorize("hasAnyRole('ADMIN', 'INDIVIDUAL', 'CORPORATE')")
     @Override
-    public RootEntity<DtoOrder> findOrderById(@PathVariable Long orderId) {
-        return ok(orderService.findOrderById(orderId));
+    public RootEntity<DtoOrder> findOrderById(@PathVariable Long orderId, @AuthenticationPrincipal UserDetails userDetails) {
+        boolean isAdmin = userDetails.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return ok(orderService.findOrderById(orderId, getUserIdByToken(userDetails), isAdmin));
     }
 
     @PutMapping("/{orderId}/cancel")

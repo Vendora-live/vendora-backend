@@ -19,16 +19,19 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -263,6 +266,30 @@ class CartServiceImplTest {
         assertEquals(BigDecimal.ZERO, cart.getTotalPrice());
         assertNull(cart.getAppliedCouponCode());
         verify(redisTemplate).delete("cart:user:" + user.getId());
+    }
+
+    // ── Redis down: cache is optional, the database is the source of truth ──
+
+    @Test
+    void findCart_falls_back_to_database_when_redis_is_down() {
+        DtoCart dto = new DtoCart();
+        when(valueOps.get(anyString())).thenThrow(new RedisConnectionFailureException("down"));
+        doThrow(new RedisConnectionFailureException("down"))
+                .when(valueOps).set(anyString(), anyString(), any(Duration.class));
+        when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.of(cart));
+        when(cartMapper.toDto(cart)).thenReturn(dto);
+
+        assertSame(dto, cartService.findCartByUserId(user.getId()));
+    }
+
+    @Test
+    void clearCart_succeeds_when_redis_is_down() {
+        when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.of(cart));
+        when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(redisTemplate.delete(anyString())).thenThrow(new RedisConnectionFailureException("down"));
+
+        assertDoesNotThrow(() -> cartService.clearCart(user.getId()));
+        verify(cartRepository).save(cart);
     }
 
     // ── findEntityCartByUserId ───────────────────────────────────────────────

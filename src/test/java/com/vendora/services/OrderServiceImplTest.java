@@ -289,4 +289,74 @@ class OrderServiceImplTest {
         assertEquals(PaymentStatus.FAILED, payment.getStatus());
         verify(paymentRepository).save(payment);
     }
+
+    // ── findOrderById ownership ─────────────────────────────────────────────
+
+    private User userWithId(Long id) {
+        User u = new User();
+        u.setId(id);
+        return u;
+    }
+
+    @Test
+    void findOrderById_owner_can_read() {
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+        DtoOrder dto = new DtoOrder();
+        when(orderMapper.toDto(masterOrder)).thenReturn(dto);
+
+        assertSame(dto, orderService.findOrderById(100L, user.getId(), false));
+    }
+
+    @Test
+    void findOrderById_other_individual_is_unauthorized() {
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+
+        BaseException ex = assertThrows(BaseException.class, () ->
+                orderService.findOrderById(100L, 999L, false));
+        assertNotNull(ex.getMessage());
+        verify(orderMapper, never()).toDto(any());
+    }
+
+    @Test
+    void findOrderById_corporate_store_owner_can_read_master_order() {
+        User buyer = userWithId(50L);
+        masterOrder.setUser(buyer);
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+        DtoOrder dto = new DtoOrder();
+        when(orderMapper.toDto(masterOrder)).thenReturn(dto);
+
+        // store owner is `user` (id 1), who is not the buyer (id 50)
+        assertSame(dto, orderService.findOrderById(100L, user.getId(), false));
+    }
+
+    @Test
+    void findOrderById_corporate_store_owner_can_read_sub_order() {
+        User buyer = userWithId(50L);
+        subOrder1.setUser(buyer);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(subOrder1));
+        DtoOrder dto = new DtoOrder();
+        when(orderMapper.toDto(subOrder1)).thenReturn(dto);
+
+        assertSame(dto, orderService.findOrderById(1L, user.getId(), false));
+    }
+
+    @Test
+    void findOrderById_corporate_of_another_store_is_unauthorized() {
+        masterOrder.setUser(userWithId(50L));
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+
+        assertThrows(BaseException.class, () ->
+                orderService.findOrderById(100L, 777L, false));
+        verify(orderMapper, never()).toDto(any());
+    }
+
+    @Test
+    void findOrderById_admin_can_read_any_order() {
+        masterOrder.setUser(userWithId(50L));
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+        DtoOrder dto = new DtoOrder();
+        when(orderMapper.toDto(masterOrder)).thenReturn(dto);
+
+        assertSame(dto, orderService.findOrderById(100L, 888L, true));
+    }
 }

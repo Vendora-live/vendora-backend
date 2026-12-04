@@ -15,7 +15,7 @@ public interface IOrderService {
 
     RestPageableEntity<DtoOrder> findMyOrders(Long userId, RestPageableRequest request);
 
-    DtoOrder findOrderById(Long orderId);
+    DtoOrder findOrderById(Long orderId, Long callerId, boolean isAdmin);
 
     void cancelOrder(Long orderId, Long userId);
 

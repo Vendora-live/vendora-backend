@@ -48,6 +48,8 @@ public class SecurityConfig {
 
                         // auth
                         .requestMatchers("/api/auth/**").permitAll()
+                        // Spring forwards unhandled exceptions here; if it needs auth, every 500 turns into an empty 401.
+                        .requestMatchers("/error").permitAll()
 
                         // oauth2
                         .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()

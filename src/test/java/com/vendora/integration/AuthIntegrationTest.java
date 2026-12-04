@@ -38,6 +38,15 @@ class AuthIntegrationTest extends BaseIntegrationTest {
         assertNotEquals(HttpStatus.OK, second.getStatusCode());
     }
 
+    // ── error page ────────────────────────────────────────────────────────────
+
+    @Test
+    void error_page_is_public_so_server_errors_are_not_masked_as_401() {
+        ResponseEntity<String> response = restTemplate.getForEntity("/error", String.class);
+
+        assertNotEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+    }
+
     // ── login ─────────────────────────────────────────────────────────────────
 
     @Test

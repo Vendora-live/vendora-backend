@@ -136,11 +136,31 @@ public class OrderServiceImpl implements IOrderService {
     }
 
     @Override
-    public DtoOrder findOrderById(Long orderId) {
+    @Transactional
+    public DtoOrder findOrderById(Long orderId, Long callerId, boolean isAdmin) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
 
+        if (!isAdmin && !canViewOrder(order, callerId)) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not view this order."));
+        }
+
         return orderMapper.toDto(order);
+    }
+
+    private boolean canViewOrder(Order order, Long callerId) {
+        if (order.getUser().getId().equals(callerId)) {
+            return true;
+        }
+        if (isStoreOwnedBy(order.getStore(), callerId)) {
+            return true;
+        }
+        return order.getSubOrders() != null && order.getSubOrders().stream()
+                .anyMatch(sub -> isStoreOwnedBy(sub.getStore(), callerId));
+    }
+
+    private boolean isStoreOwnedBy(Store store, Long userId) {
+        return store != null && store.getOwner() != null && store.getOwner().getId().equals(userId);
     }
 
     @Override
