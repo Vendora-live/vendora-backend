@@ -62,6 +62,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - No `JOIN FETCH` / `@EntityGraph` yet — watch for N+1 on order and product lists.
 - Test properties under `src/test/resources` hold dummy values only; keep it that way.
 - Redis is optional at runtime: cart cache is cache-aside and rate-limit filters fail open on `DataAccessException`. New Redis calls must do the same.
+- `createPaymentIntent` is idempotent: a PENDING payment's open `pi_` intent is reused; `succeeded`/`processing` → PAYMENT_ALREADY_COMPLETED; `canceled` → new intent. Tests mock Stripe statics with `mockStatic(PaymentIntent.class)`.
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
 - CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
 

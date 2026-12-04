@@ -41,6 +41,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -256,7 +257,8 @@ public class PaymentServiceImpl implements IPaymentService {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_ALREADY_CANCELLED, orderId.toString()));
         }
 
-        paymentRepository.findByOrderId(orderId).ifPresent(p -> {
+        Optional<Payment> existing = paymentRepository.findByOrderId(orderId);
+        existing.ifPresent(p -> {
             if (p.getStatus() == PaymentStatus.SUCCESS
                     || p.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
                     || p.getStatus() == PaymentStatus.REFUNDED) {
@@ -266,6 +268,25 @@ public class PaymentServiceImpl implements IPaymentService {
 
         try {
             Stripe.apiKey = stripeSecretKey;
+
+            // Idempotency: one open PaymentIntent per order. Reusing it means a second
+            // "Pay" tap (e.g. before the webhook arrives) can never charge twice.
+            String openIntentId = existing
+                    .filter(p -> p.getStatus() == PaymentStatus.PENDING)
+                    .map(Payment::getTransactionKey)
+                    .filter(key -> key != null && key.startsWith("pi_"))
+                    .orElse(null);
+            if (openIntentId != null) {
+                PaymentIntent open = PaymentIntent.retrieve(openIntentId);
+                switch (open.getStatus()) {
+                    case "succeeded", "processing" ->
+                            throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
+                    case "canceled" -> { /* create a fresh one below */ }
+                    default -> {
+                        return new DtoPaymentIntentResponse(open.getClientSecret(), open.getId());
+                    }
+                }
+            }
 
             PaymentIntentCreateParams params = PaymentIntentCreateParams.builder()
                     .setAmount(order.getGrandTotal().multiply(BigDecimal.valueOf(100)).longValue())

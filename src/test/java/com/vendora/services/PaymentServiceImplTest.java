@@ -1,7 +1,12 @@
 package com.vendora.services;
 
 import com.vendora.dto.request.DtoPaymentRequest;
+import com.stripe.model.PaymentIntent;
+import com.stripe.param.PaymentIntentCreateParams;
+import com.vendora.dto.response.DtoPaymentIntentResponse;
 import com.vendora.entities.Order;
+import com.vendora.entities.Payment;
+import com.vendora.enums.PaymentStatus;
 import com.vendora.entities.User;
 import com.vendora.enums.OrderStatus;
 import com.vendora.exception.BaseException;
@@ -16,11 +21,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -89,6 +97,71 @@ class PaymentServiceImplTest {
     void createPaymentIntent_owner_passesOwnershipCheck() {
         BaseException ex = assertThrows(BaseException.class, () -> paymentService.createPaymentIntent(ORDER_ID, OWNER_ID));
         assertType(MessageType.ORDER_ALREADY_CANCELLED, ex);
+    }
+
+    // ── idempotent payment intent: one open intent per order ───────────────
+
+    private PaymentIntent stripeIntent(String id, String status) {
+        PaymentIntent pi = mock(PaymentIntent.class);
+        lenient().when(pi.getId()).thenReturn(id);
+        lenient().when(pi.getStatus()).thenReturn(status);
+        lenient().when(pi.getClientSecret()).thenReturn(id + "_secret");
+        return pi;
+    }
+
+    private void pendingOrderWithOpenIntent(String intentId) {
+        order.setStatus(OrderStatus.PENDING);
+        order.setGrandTotal(new BigDecimal("10.00"));
+        order.getUser().setEmail("buyer@test.com");
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setTransactionKey(intentId);
+        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.of(payment));
+    }
+
+    @Test
+    void createPaymentIntent_reusesTheOpenIntentInsteadOfCreatingASecondOne() {
+        pendingOrderWithOpenIntent("pi_open");
+        PaymentIntent open = stripeIntent("pi_open", "requires_payment_method");
+        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
+            stripe.when(() -> PaymentIntent.retrieve("pi_open")).thenReturn(open);
+
+            DtoPaymentIntentResponse res = paymentService.createPaymentIntent(ORDER_ID, OWNER_ID);
+
+            assertEquals("pi_open_secret", res.getClientSecret());
+            stripe.verify(() -> PaymentIntent.create(any(PaymentIntentCreateParams.class)), never());
+        }
+    }
+
+    @Test
+    void createPaymentIntent_succeededIntentBeforeWebhook_throwsAlreadyCompleted() {
+        pendingOrderWithOpenIntent("pi_paid");
+        PaymentIntent paid = stripeIntent("pi_paid", "succeeded");
+        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
+            stripe.when(() -> PaymentIntent.retrieve("pi_paid")).thenReturn(paid);
+
+            BaseException ex = assertThrows(BaseException.class,
+                    () -> paymentService.createPaymentIntent(ORDER_ID, OWNER_ID));
+
+            assertType(MessageType.PAYMENT_ALREADY_COMPLETED, ex);
+            stripe.verify(() -> PaymentIntent.create(any(PaymentIntentCreateParams.class)), never());
+        }
+    }
+
+    @Test
+    void createPaymentIntent_canceledIntent_createsANewOne() {
+        pendingOrderWithOpenIntent("pi_old");
+        PaymentIntent canceled = stripeIntent("pi_old", "canceled");
+        PaymentIntent fresh = stripeIntent("pi_new", "requires_payment_method");
+        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
+            stripe.when(() -> PaymentIntent.retrieve("pi_old")).thenReturn(canceled);
+            stripe.when(() -> PaymentIntent.create(any(PaymentIntentCreateParams.class))).thenReturn(fresh);
+
+            DtoPaymentIntentResponse res = paymentService.createPaymentIntent(ORDER_ID, OWNER_ID);
+
+            assertEquals("pi_new_secret", res.getClientSecret());
+        }
     }
 
     @Test
