@@ -5,6 +5,7 @@ import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoForgotPasswordRequest;
 import com.vendora.dto.request.DtoLoginRequest;
 import com.vendora.dto.request.DtoRegisterRequest;
+import com.vendora.dto.request.DtoResendVerificationRequest;
 import com.vendora.dto.request.DtoResetPasswordRequest;
 import com.vendora.dto.request.DtoVerifyTotpRequest;
 import com.vendora.dto.response.DtoAuthResponse;
@@ -87,6 +88,13 @@ public class RestAuthControllerImpl extends RestBaseController implements IRestA
     public RootEntity<String> verifyEmail(@Valid @RequestParam String token) {
         authService.verifyEmail(token);
         return ok("Email verified successfully. You can now login.");
+    }
+
+    @PostMapping("/resend-verification")
+    @Override
+    public RootEntity<String> resendVerification(@Valid @RequestBody DtoResendVerificationRequest request) {
+        authService.resendVerification(request);
+        return ok("If this email is registered and not yet verified, a verification link has been sent.");
     }
 
     @PostMapping("/forgot-password")

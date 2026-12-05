@@ -1,17 +1,13 @@
 package com.vendora.services.impl;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vendora.entities.OrderItem;
+import com.vendora.mail.EmailSender;
 import com.vendora.services.IEmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
@@ -23,17 +19,10 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class EmailServiceImpl implements IEmailService {
 
-    @Value("${app.mail.from}")
-    private String fromEmail;
-
     @Value("${app.mail.base-url}")
     private String baseUrl;
 
-    @Value("${app.resend.api-key}")
-    private String mailApiKey;
-
-    private final RestTemplate restTemplate = new RestTemplate();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final EmailSender emailSender;
 
     private boolean isTr(String lang) {
         return "tr".equalsIgnoreCase(lang);
@@ -161,28 +150,7 @@ public class EmailServiceImpl implements IEmailService {
     // ─── EMAIL SENDER ─────────────────────────────────────────────────────────
 
     private void send(String to, String subject, String html) {
-        try {
-            String url = "https://api.resend.com/emails";
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Bearer " + mailApiKey);
-            headers.setContentType(MediaType.APPLICATION_JSON);
-
-            Map<String, Object> bodyMap = new HashMap<>();
-            bodyMap.put("from", fromEmail);
-            bodyMap.put("to", List.of(to));
-            bodyMap.put("subject", subject);
-            bodyMap.put("html", html);
-
-            String body = objectMapper.writeValueAsString(bodyMap);
-
-            HttpEntity<String> entity = new HttpEntity<>(body, headers);
-            restTemplate.postForEntity(url, entity, String.class);
-
-        } catch (Exception e) {
-            log.error("Failed to send email to {}: {}", to, e.getMessage(), e);
-            throw new RuntimeException("Failed to send email to: " + to, e);
-        }
+        emailSender.send(to, subject, html);
     }
 
     // ─── AUTH EMAILS ──────────────────────────────────────────────────────────

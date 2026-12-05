@@ -3,6 +3,7 @@ package com.vendora.controllers;
 import com.vendora.dto.request.DtoForgotPasswordRequest;
 import com.vendora.dto.request.DtoLoginRequest;
 import com.vendora.dto.request.DtoRegisterRequest;
+import com.vendora.dto.request.DtoResendVerificationRequest;
 import com.vendora.dto.request.DtoResetPasswordRequest;
 import com.vendora.dto.request.DtoVerifyTotpRequest;
 import com.vendora.dto.response.DtoAuthResponse;
@@ -22,6 +23,8 @@ public interface IRestAuthController {
     RootEntity<Void> logout(String refreshTokenValue, HttpServletResponse response);
 
     RootEntity<String> verifyEmail(String token);
+
+    RootEntity<String> resendVerification(DtoResendVerificationRequest request);
 
     RootEntity<String> forgotPassword(DtoForgotPasswordRequest request);
 
