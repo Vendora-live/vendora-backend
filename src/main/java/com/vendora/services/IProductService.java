@@ -18,7 +18,7 @@ public interface IProductService {
 
     DtoProduct findProductById(Long id);
 
-    RestPageableEntity<DtoProduct> findAllProducts(RestPageableRequest request);
+    RestPageableEntity<DtoProduct> findAllProducts(RestPageableRequest request, String search, Long categoryId);
 
     DtoProduct updateProductById(Long id, DtoProductRequest input, Long authenticatedUserId);
 

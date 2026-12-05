@@ -3,6 +3,7 @@ package com.vendora.services.impl;
 import com.vendora.dto.request.DtoForgotPasswordRequest;
 import com.vendora.dto.request.DtoLoginRequest;
 import com.vendora.dto.request.DtoRegisterRequest;
+import com.vendora.dto.request.DtoResendVerificationRequest;
 import com.vendora.dto.request.DtoResetPasswordRequest;
 import com.vendora.dto.request.DtoVerifyTotpRequest;
 import com.vendora.dto.response.DtoAuthResponse;
@@ -78,7 +79,13 @@ public class AuthServiceImpl implements IAuthService {
 
     @Override
     public void register(DtoRegisterRequest request) {
-        if (userRepository.existsByEmail(request.getEmail())) {
+        User existing = userRepository.findByEmail(request.getEmail()).orElse(null);
+        if (existing != null) {
+            // Unverified LOCAL account: never touch password/fields (pre-account hijacking), only resend the mail.
+            if (isUnverifiedLocal(existing)) {
+                sendNewVerificationEmail(existing);
+                return;
+            }
             throw new BaseException(new ErrorMessage(MessageType.EMAIL_ALREADY_EXISTS, request.getEmail()));
         }
 
@@ -115,6 +122,21 @@ public class AuthServiceImpl implements IAuthService {
         cartRepository.save(cart);
 
 
+        sendNewVerificationEmail(user);
+    }
+
+    @Override
+    public void resendVerification(DtoResendVerificationRequest request) {
+        userRepository.findByEmail(request.getEmail())
+                .filter(this::isUnverifiedLocal)
+                .ifPresent(this::sendNewVerificationEmail);
+    }
+
+    private boolean isUnverifiedLocal(User user) {
+        return !user.isActive() && user.getProvider() == AuthProvider.LOCAL;
+    }
+
+    private void sendNewVerificationEmail(User user) {
         VerificationToken verificationToken = verificationTokenService
                 .createToken(user, TokenType.EMAIL_VERIFICATION, 24 * 60);
         emailService.sendVerificationEmail(user.getEmail(), verificationToken.getToken(), user.getPreferredLanguage());
@@ -204,6 +226,9 @@ public class AuthServiceImpl implements IAuthService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        if (isUnverifiedLocal(user)) {
+            user.setActive(true); // the reset link proves inbox ownership
+        }
         userRepository.save(user);
 
         verificationTokenService.markAsUsed(verificationToken);

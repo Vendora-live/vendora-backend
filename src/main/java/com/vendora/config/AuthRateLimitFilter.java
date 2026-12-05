@@ -76,6 +76,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             case "/api/auth/forgot-password" ->
                     new RateLimitRule("forgot-password", 5, Duration.ofMinutes(15),
                             "Too many password reset requests. Please try again in 15 minutes.");
+            case "/api/auth/resend-verification" ->
+                    new RateLimitRule("resend-verification", 5, Duration.ofMinutes(15),
+                            "Too many verification requests. Please try again in 15 minutes.");
             case "/api/auth/register" ->
                     new RateLimitRule("register", 10, Duration.ofHours(1),
                             "Too many registration attempts. Please try again in 1 hour.");

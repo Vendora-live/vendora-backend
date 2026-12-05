@@ -33,6 +33,10 @@ class AuthIntegrationTest extends BaseIntegrationTest {
         DtoRegisterRequest req = new DtoRegisterRequest(email, "password123", 0, null, null, null);
 
         restTemplate.postForEntity("/api/auth/register", req, String.class);
+        // an unverified LOCAL account only gets a fresh mail (D5); a verified one is rejected
+        User registered = userRepository.findByEmail(email).orElseThrow();
+        registered.setActive(true);
+        userRepository.save(registered);
         ResponseEntity<String> second = restTemplate.postForEntity("/api/auth/register", req, String.class);
 
         assertNotEquals(HttpStatus.OK, second.getStatusCode());

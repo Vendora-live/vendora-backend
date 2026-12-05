@@ -46,6 +46,7 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe 
 - Web: JWT access (15 min) + refresh (7 days) as HttpOnly cookies, domain `COOKIE_DOMAIN`. OAuth2 redirect `${APP_BACKEND_URL}/login/oauth2/code/{provider}`.
 - Mobile: `/api/auth/mobile/{login,refresh,logout,verify-totp}`, tokens in the body. `JwtAuthFilter` reads `Authorization: Bearer` first, then the cookie.
 - 2FA: login returns `requiresTwoFactor` + `twoFactorPendingToken`; setup under `/api/users/2fa`. Gap: OAuth logins skip 2FA.
+- Mail: `EmailSender` = `ResendEmailSender` by default (`!dev`), `SmtpEmailSender` under profile `dev` (Mailpit, UI :8025). Register on an inactive LOCAL email only re-sends verification (never overwrites); reset-password activates it; `POST /api/auth/resend-verification` always answers 200.
 
 ## Payments (Stripe)
 - Web: `POST /api/payments/create` → Checkout Session URL. Mobile: `POST /api/payments/payment-intent?orderId=` → `clientSecret`.
@@ -59,6 +60,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 
 ## Gotchas
 - `GlobalExceptionHandler` maps every `BaseException` to 400 (planned: ProblemDetail with proper codes).
+- Error bodies carry `exception.errorKey` = the `MessageType` enum name (`VALIDATION_ERROR` for bean validation); clients map on it, not on the duplicated numeric codes. `handler.Exception` shadows `java.lang.Exception` in that package.
 - No `JOIN FETCH` / `@EntityGraph` yet — watch for N+1 on order and product lists.
 - Test properties under `src/test/resources` hold dummy values only; keep it that way.
 - Redis is optional at runtime: cart cache is cache-aside and rate-limit filters fail open on `DataAccessException`. New Redis calls must do the same.
