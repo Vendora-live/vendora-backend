@@ -20,4 +20,6 @@ public class Exception<E> {
     private String hostName;
 
     private E message;
+
+    private String errorKey;
 }

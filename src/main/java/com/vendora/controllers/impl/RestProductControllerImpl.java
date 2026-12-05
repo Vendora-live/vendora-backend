@@ -73,8 +73,10 @@ public class RestProductControllerImpl extends RestBaseController implements IRe
 
     @GetMapping()
     @Override
-    public RootEntity<RestPageableEntity<DtoProduct>> findAllProducts(@ModelAttribute RestPageableRequest request) {
-        return ok(productService.findAllProducts(request));
+    public RootEntity<RestPageableEntity<DtoProduct>> findAllProducts(@ModelAttribute RestPageableRequest request,
+                                                                       @RequestParam(required = false) String search,
+                                                                       @RequestParam(required = false) Long categoryId) {
+        return ok(productService.findAllProducts(request, search, categoryId));
     }
 
     @PutMapping("/{id}")

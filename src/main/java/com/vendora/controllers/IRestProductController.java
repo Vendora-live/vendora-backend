@@ -23,7 +23,7 @@ public interface IRestProductController {
 
     RootEntity<DtoProduct> findProductById(Long id);
 
-    RootEntity<RestPageableEntity<DtoProduct>> findAllProducts(RestPageableRequest request);
+    RootEntity<RestPageableEntity<DtoProduct>> findAllProducts(RestPageableRequest request, String search, Long categoryId);
 
     RootEntity<DtoProduct> updateProductById(Long id, DtoProductRequest input, UserDetails userDetails);
 

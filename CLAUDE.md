@@ -59,6 +59,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 
 ## Gotchas
 - `GlobalExceptionHandler` maps every `BaseException` to 400 (planned: ProblemDetail with proper codes).
+- Error bodies carry `exception.errorKey` = the `MessageType` enum name (`VALIDATION_ERROR` for bean validation); clients map on it, not on the duplicated numeric codes. `handler.Exception` shadows `java.lang.Exception` in that package.
 - No `JOIN FETCH` / `@EntityGraph` yet — watch for N+1 on order and product lists.
 - Test properties under `src/test/resources` hold dummy values only; keep it that way.
 - Redis is optional at runtime: cart cache is cache-aside and rate-limit filters fail open on `DataAccessException`. New Redis calls must do the same.

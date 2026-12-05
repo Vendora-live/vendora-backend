@@ -18,6 +18,7 @@ import com.vendora.exception.MessageType;
 import com.vendora.repositories.CategoryRepository;
 import com.vendora.repositories.ProductImageRepository;
 import com.vendora.repositories.ProductRepository;
+import com.vendora.repositories.ProductSpecifications;
 import com.vendora.repositories.StoreRepository;
 import com.vendora.services.IFileStorageService;
 import com.vendora.services.IProductService;
@@ -211,14 +212,15 @@ public class ProductServiceImpl implements IProductService {
     }
 
     @Override
-    public RestPageableEntity<DtoProduct> findAllProducts(RestPageableRequest request) {
+    public RestPageableEntity<DtoProduct> findAllProducts(RestPageableRequest request, String search, Long categoryId) {
         if (request.getColumnName() == null || request.getColumnName().isEmpty()) {
             request.setColumnName("id");
             request.setAsc(false);
         }
 
         Pageable pageable = PagerUtil.toPageable(request);
-        Page<Product> productPage = productRepository.findAll(pageable);
+        Page<Product> productPage = productRepository.findAll(
+                ProductSpecifications.nameContains(search).and(ProductSpecifications.inCategory(categoryId)), pageable);
 
         List<DtoProduct> dtoList = productPage.getContent().stream()
                 .map(productMapper::toDto)
