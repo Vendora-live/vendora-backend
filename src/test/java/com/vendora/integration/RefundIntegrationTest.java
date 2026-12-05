@@ -176,4 +176,55 @@ class RefundIntegrationTest extends BaseIntegrationTest {
         assertEquals(HttpStatus.OK, rejected.getStatusCode());
         assertEquals("REJECTED", rejected.getBody().path("payload").path("status").asText());
     }
+    // ── IDOR: caller must own the storeId they pass ───────────────────────────
+
+    @Test
+    void approve_refund_by_another_corporate_user_passing_victim_store_id_is_rejected_without_stripe_call() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        User attacker = createActiveUser(uid() + "@attacker.com", "pass", RoleType.CORPORATE);
+        createStore(attacker);
+
+        DtoRefundRequest req = new DtoRefundRequest();
+        req.setOrderItemId(s.item().getId());
+        req.setReason("Item broken");
+        ResponseEntity<com.fasterxml.jackson.databind.JsonNode> created = restTemplate.exchange(
+                "/api/refunds", HttpMethod.POST, new HttpEntity<>(req, bearerHeaders(tokenFor(s.buyer()))),
+                com.fasterxml.jackson.databind.JsonNode.class);
+        long refundId = created.getBody().path("payload").path("id").asLong();
+
+        int stripeCallsBefore = wireMockServer.countRequestsMatching(postRequestedFor(urlEqualTo("/v1/refunds")).build()).getCount();
+
+        ResponseEntity<String> approved = restTemplate.exchange(
+                "/api/refunds/" + refundId + "/approve?storeId=" + s.store().getId(),
+                HttpMethod.PATCH, new HttpEntity<>(bearerHeaders(tokenFor(attacker))), String.class);
+
+        assertNotEquals(HttpStatus.OK, approved.getStatusCode());
+        assertEquals(stripeCallsBefore,
+                wireMockServer.countRequestsMatching(postRequestedFor(urlEqualTo("/v1/refunds")).build()).getCount());
+        assertEquals(RefundRequestStatus.PENDING, refundRequestRepository.findById(refundId).orElseThrow().getStatus());
+    }
+
+    @Test
+    void reject_refund_by_another_corporate_user_passing_victim_store_id_is_rejected() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        User attacker = createActiveUser(uid() + "@attacker.com", "pass", RoleType.CORPORATE);
+        createStore(attacker);
+
+        DtoRefundRequest req = new DtoRefundRequest();
+        req.setOrderItemId(s.item().getId());
+        req.setReason("Item broken");
+        ResponseEntity<com.fasterxml.jackson.databind.JsonNode> created = restTemplate.exchange(
+                "/api/refunds", HttpMethod.POST, new HttpEntity<>(req, bearerHeaders(tokenFor(s.buyer()))),
+                com.fasterxml.jackson.databind.JsonNode.class);
+        long refundId = created.getBody().path("payload").path("id").asLong();
+
+        var rejectBody = new com.vendora.dto.request.DtoRejectRefundRequest();
+        rejectBody.setRejectionReason("nope");
+        ResponseEntity<String> rejected = restTemplate.exchange(
+                "/api/refunds/" + refundId + "/reject?storeId=" + s.store().getId(),
+                HttpMethod.PATCH, new HttpEntity<>(rejectBody, bearerHeaders(tokenFor(attacker))), String.class);
+
+        assertNotEquals(HttpStatus.OK, rejected.getStatusCode());
+        assertEquals(RefundRequestStatus.PENDING, refundRequestRepository.findById(refundId).orElseThrow().getStatus());
+    }
 }

@@ -57,7 +57,7 @@ public class RestRefundControllerImpl extends RestBaseController implements IRes
             @PathVariable Long refundId,
             @RequestParam Long storeId,
             @AuthenticationPrincipal UserDetails userDetails) {
-        return ok(refundService.approveRefund(refundId, storeId));
+        return ok(refundService.approveRefund(refundId, storeId, getUserIdByToken(userDetails)));
     }
 
     @PatchMapping("/{refundId}/reject")
@@ -68,7 +68,7 @@ public class RestRefundControllerImpl extends RestBaseController implements IRes
             @RequestParam Long storeId,
             @RequestBody DtoRejectRefundRequest request,
             @AuthenticationPrincipal UserDetails userDetails) {
-        return ok(refundService.rejectRefund(refundId, request, storeId));
+        return ok(refundService.rejectRefund(refundId, request, storeId, getUserIdByToken(userDetails)));
     }
 
     @GetMapping("/admin/all")

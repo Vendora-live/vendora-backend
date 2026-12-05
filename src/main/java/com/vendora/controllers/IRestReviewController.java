@@ -17,7 +17,7 @@ public interface IRestReviewController {
 
     RootEntity<DtoReview> findReviewById(Long id);
 
-    RootEntity<RestPageableEntity<DtoReview>> findReviewsByUser(Long userId, RestPageableRequest request);
+    RootEntity<RestPageableEntity<DtoReview>> findReviewsByUser(Long userId, UserDetails userDetails, RestPageableRequest request);
 
     RootEntity<RestPageableEntity<DtoReview>> findMyReviews(UserDetails userDetails, RestPageableRequest request);
 

@@ -116,8 +116,8 @@ public class RefundServiceImpl implements IRefundService {
 
     @Override
     @Transactional
-    public DtoRefundResponse approveRefund(Long refundId, Long storeId) {
-        RefundRequest refundRequest = getVerifiedRefundRequest(refundId, storeId);
+    public DtoRefundResponse approveRefund(Long refundId, Long storeId, Long userId) {
+        RefundRequest refundRequest = getVerifiedRefundRequest(refundId, storeId, userId);
 
         Order masterOrder = refundRequest.getSubOrder().getParentOrder();
 
@@ -160,8 +160,8 @@ public class RefundServiceImpl implements IRefundService {
 
     @Override
     @Transactional
-    public DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId) {
-        RefundRequest refundRequest = getVerifiedRefundRequest(refundId, storeId);
+    public DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId, Long userId) {
+        RefundRequest refundRequest = getVerifiedRefundRequest(refundId, storeId, userId);
 
         refundRequest.setStatus(RefundRequestStatus.REJECTED);
         refundRequest.setRejectionReason(request.getRejectionReason());
@@ -179,7 +179,14 @@ public class RefundServiceImpl implements IRefundService {
         return PagerUtil.toPageableResponse(page, page.getContent().stream().map(refundRequestMapper::toDto).toList());
     }
 
-    private RefundRequest getVerifiedRefundRequest(Long refundId, Long storeId) {
+    private RefundRequest getVerifiedRefundRequest(Long refundId, Long storeId, Long userId) {
+        User caller = userRepository.findById(userId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+
+        if (caller.getStore() == null || !caller.getStore().getId().equals(storeId)) {
+            throw new BaseException(new ErrorMessage(MessageType.STORE_OWNER_MISMATCH, storeId.toString()));
+        }
+
         RefundRequest refundRequest = refundRequestRepository.findById(refundId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.REFUND_REQUEST_NOT_FOUND, refundId.toString())));
 

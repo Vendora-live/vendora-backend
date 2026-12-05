@@ -64,6 +64,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - Redis is optional at runtime: cart cache is cache-aside and rate-limit filters fail open on `DataAccessException`. New Redis calls must do the same.
 - `createPaymentIntent` is idempotent: a PENDING payment's open `pi_` intent is reused; `succeeded`/`processing` → PAYMENT_ALREADY_COMPLETED; `canceled` → new intent. Tests mock Stripe statics with `mockStatic(PaymentIntent.class)`.
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
+- Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
 - CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
 
 ## Architecture direction (Phase 5)

@@ -76,6 +76,16 @@ public class SecurityConfig {
                         // swagger
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
+                        // stores (reads are public; writes keep their method-level rules)
+                        .requestMatchers(HttpMethod.GET, "/api/stores/my-stores").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/stores", "/api/stores/*").permitAll()
+
+                        // product reviews (list is public)
+                        .requestMatchers(HttpMethod.GET, "/api/reviews/product/**").permitAll()
+
+                        // shipment tracking by number (slim DTO, public)
+                        .requestMatchers(HttpMethod.GET, "/api/shipments/track/*").permitAll()
+
                         // product questions (list is public)
                         .requestMatchers(HttpMethod.GET, "/api/questions/product/**").permitAll()
 

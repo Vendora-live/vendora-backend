@@ -4,6 +4,11 @@ import com.vendora.controllers.IRestReviewController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoReviewRequest;
 import com.vendora.dto.response.DtoReview;
+import com.vendora.entities.User;
+import com.vendora.enums.RoleType;
+import com.vendora.exception.BaseException;
+import com.vendora.exception.ErrorMessage;
+import com.vendora.exception.MessageType;
 import com.vendora.services.IReviewService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -44,13 +49,17 @@ public class RestReviewControllerImpl extends RestBaseController implements IRes
 
     @GetMapping("/{id}")
     @Override
-    public RootEntity<DtoReview> findReviewById(Long id) {
+    public RootEntity<DtoReview> findReviewById(@PathVariable Long id) {
         return ok(reviewService.findReviewById(id));
     }
 
     @GetMapping("/{userId}/reviews")
     @Override
-    public RootEntity<RestPageableEntity<DtoReview>> findReviewsByUser(@PathVariable Long userId, @ModelAttribute RestPageableRequest request) {
+    public RootEntity<RestPageableEntity<DtoReview>> findReviewsByUser(@PathVariable Long userId, @AuthenticationPrincipal UserDetails userDetails, @ModelAttribute RestPageableRequest request) {
+        User caller = (User) userDetails;
+        if (!caller.getId().equals(userId) && caller.getRoleType() != RoleType.ADMIN) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, null));
+        }
         return ok(reviewService.findReviewsByUser(userId, request));
     }
 
@@ -82,7 +91,7 @@ public class RestReviewControllerImpl extends RestBaseController implements IRes
     @DeleteMapping("/{reviewId}")
     @PreAuthorize("hasRole('ADMIN')")
     @Override
-    public RootEntity<Void> deleteReview(Long reviewId) {
+    public RootEntity<Void> deleteReview(@PathVariable Long reviewId) {
         reviewService.deleteReview(reviewId);
         return ok();
     }

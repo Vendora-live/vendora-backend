@@ -10,6 +10,7 @@ import com.vendora.enums.OrderStatus;
 import com.vendora.enums.PaymentStatus;
 import com.vendora.enums.RefundRequestStatus;
 import com.vendora.exception.BaseException;
+import com.vendora.exception.MessageType;
 import com.vendora.mapper.RefundRequestMapper;
 import com.vendora.repositories.*;
 import com.vendora.services.impl.RefundServiceImpl;
@@ -47,6 +48,7 @@ class RefundServiceImplTest {
     @InjectMocks RefundServiceImpl refundService;
 
     private User buyer;
+    private User seller;
     private Store store;
     private Order masterOrder;
     private Order subOrder;
@@ -63,13 +65,14 @@ class RefundServiceImplTest {
         buyer.setId(1L);
         buyer.setEmail("buyer@test.com");
 
-        User seller = new User();
+        seller = new User();
         seller.setId(2L);
 
         store = new Store();
         store.setId(10L);
         store.setName("Test Store");
         store.setOwner(seller);
+        seller.setStore(store);
 
         masterOrder = new Order();
         masterOrder.setId(100L);
@@ -108,6 +111,8 @@ class RefundServiceImplTest {
         refundRequest.setReason("Defective product");
         refundRequest.setRefundAmount(new BigDecimal("200.00"));
         refundRequest.setStatus(RefundRequestStatus.PENDING);
+
+        lenient().when(userRepository.findById(seller.getId())).thenReturn(Optional.of(seller));
 
         payment = new Payment();
         payment.setId(1L);
@@ -226,7 +231,7 @@ class RefundServiceImplTest {
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
 
-            refundService.approveRefund(refundRequest.getId(), store.getId());
+            refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId());
 
             // Verify Stripe was called exactly once with RefundCreateParams (not checkoutSessionId)
             mockedRefund.verify(() -> Refund.create(any(RefundCreateParams.class)), times(1));
@@ -244,7 +249,7 @@ class RefundServiceImplTest {
         when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
 
         assertThrows(BaseException.class, () ->
-                refundService.approveRefund(refundRequest.getId(), store.getId()));
+                refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId()));
     }
 
     @Test
@@ -264,7 +269,7 @@ class RefundServiceImplTest {
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
 
-            refundService.approveRefund(refundRequest.getId(), store.getId());
+            refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId());
         }
 
         assertEquals(RefundRequestStatus.REFUNDED, refundRequest.getStatus());
@@ -287,7 +292,7 @@ class RefundServiceImplTest {
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
 
-            refundService.approveRefund(refundRequest.getId(), store.getId());
+            refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId());
         }
 
         verify(sseEmitterService).sendToUser(eq(buyer.getId()), eq("REFUND_APPROVED"), any());
@@ -295,10 +300,55 @@ class RefundServiceImplTest {
 
     @Test
     void seller_cannot_approve_refund_belonging_to_another_store() {
-        when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-
         assertThrows(BaseException.class, () ->
-                refundService.approveRefund(refundRequest.getId(), 999L));
+                refundService.approveRefund(refundRequest.getId(), 999L, seller.getId()));
+    }
+
+    @Test
+    void approveRefund_throws_STORE_OWNER_MISMATCH_and_skips_stripe_when_caller_owns_a_different_store() {
+        Store otherStore = new Store();
+        otherStore.setId(11L);
+        User attacker = new User();
+        attacker.setId(3L);
+        attacker.setStore(otherStore);
+        when(userRepository.findById(attacker.getId())).thenReturn(Optional.of(attacker));
+
+        try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
+            BaseException ex = assertThrows(BaseException.class, () ->
+                    refundService.approveRefund(refundRequest.getId(), store.getId(), attacker.getId()));
+
+            assertTrue(ex.getMessage().contains(MessageType.STORE_OWNER_MISMATCH.getMessage()));
+            mockedRefund.verifyNoInteractions();
+        }
+        assertEquals(RefundRequestStatus.PENDING, refundRequest.getStatus());
+    }
+
+    @Test
+    void approveRefund_throws_STORE_OWNER_MISMATCH_when_caller_has_no_store() {
+        User noStore = new User();
+        noStore.setId(4L);
+        when(userRepository.findById(noStore.getId())).thenReturn(Optional.of(noStore));
+
+        BaseException ex = assertThrows(BaseException.class, () ->
+                refundService.approveRefund(refundRequest.getId(), store.getId(), noStore.getId()));
+        assertTrue(ex.getMessage().contains(MessageType.STORE_OWNER_MISMATCH.getMessage()));
+    }
+
+    @Test
+    void rejectRefund_throws_STORE_OWNER_MISMATCH_when_caller_owns_a_different_store() {
+        Store otherStore = new Store();
+        otherStore.setId(11L);
+        User attacker = new User();
+        attacker.setId(3L);
+        attacker.setStore(otherStore);
+        when(userRepository.findById(attacker.getId())).thenReturn(Optional.of(attacker));
+        DtoRejectRefundRequest request = new DtoRejectRefundRequest();
+        request.setRejectionReason("nope");
+
+        BaseException ex = assertThrows(BaseException.class, () ->
+                refundService.rejectRefund(refundRequest.getId(), request, store.getId(), attacker.getId()));
+        assertTrue(ex.getMessage().contains(MessageType.STORE_OWNER_MISMATCH.getMessage()));
+        assertEquals(RefundRequestStatus.PENDING, refundRequest.getStatus());
     }
 
     @Test
@@ -307,7 +357,7 @@ class RefundServiceImplTest {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
 
         assertThrows(BaseException.class, () ->
-                refundService.approveRefund(refundRequest.getId(), store.getId()));
+                refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId()));
     }
 
     // ── rejectRefund ─────────────────────────────────────────────────────────
@@ -324,7 +374,7 @@ class RefundServiceImplTest {
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
 
-        refundService.rejectRefund(refundRequest.getId(), request, store.getId());
+        refundService.rejectRefund(refundRequest.getId(), request, store.getId(), seller.getId());
 
         assertEquals(RefundRequestStatus.REJECTED, refundRequest.getStatus());
         assertEquals(rejectionReason, refundRequest.getRejectionReason());
@@ -336,10 +386,8 @@ class RefundServiceImplTest {
         DtoRejectRefundRequest request = new DtoRejectRefundRequest();
         request.setRejectionReason("reason");
 
-        when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-
         assertThrows(BaseException.class, () ->
-                refundService.rejectRefund(refundRequest.getId(), request, 999L));
+                refundService.rejectRefund(refundRequest.getId(), request, 999L, seller.getId()));
     }
 
     // ── subOrder status cascade ──────────────────────────────────────────────
@@ -361,7 +409,7 @@ class RefundServiceImplTest {
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
 
-            refundService.approveRefund(refundRequest.getId(), store.getId());
+            refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId());
         }
 
         // subOrder has 1 item, 1 refunded → REFUNDED

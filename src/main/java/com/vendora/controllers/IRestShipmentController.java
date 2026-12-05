@@ -2,6 +2,7 @@ package com.vendora.controllers;
 
 import com.vendora.dto.request.DtoShipmentRequest;
 import com.vendora.dto.response.DtoShipment;
+import com.vendora.dto.response.DtoShipmentTracking;
 import com.vendora.enums.ShipmentStatus;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -14,7 +15,7 @@ public interface IRestShipmentController {
 
     RootEntity<DtoShipment> updateShipmentStatus(Long shipmentId, ShipmentStatus newStatus);
 
-    RootEntity<DtoShipment> trackShipment(String trackingNumber);
+    RootEntity<DtoShipmentTracking> trackShipment(String trackingNumber);
 
     RootEntity<DtoShipment> cancelShipment(Long shipmentId);
 
