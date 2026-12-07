@@ -19,6 +19,9 @@ public interface IOrderService {
 
     void cancelOrder(Long orderId, Long userId);
 
+    /** Cancels a still-PENDING order whose payment never came; false if it is no longer PENDING. */
+    boolean expireUnpaidOrder(Long orderId);
+
     // --- CORP ---
     RestPageableEntity<DtoOrder> findOrdersByStoreId(Long storeId, Long userId, RestPageableRequest request);
 

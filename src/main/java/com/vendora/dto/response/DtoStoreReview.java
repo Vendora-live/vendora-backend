@@ -10,7 +10,7 @@ public class DtoStoreReview extends BaseDto {
 
     private Long storeId;
     private Long userId;
-    private String userEmail;
+    private String reviewerName;
     private Integer deliveryRating;
     private Integer communicationRating;
     private Integer packagingRating;

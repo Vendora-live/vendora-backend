@@ -9,7 +9,7 @@ import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.entities.Order;
-import com.vendora.entities.OrderItem;
+import com.vendora.mail.OrderMailItem;
 import com.vendora.entities.Payment;
 import com.vendora.repositories.OrderRepository;
 import com.vendora.repositories.PaymentRepository;
@@ -53,6 +53,8 @@ public class PaymentServiceImpl implements IPaymentService {
     private final IOrderService orderService;
     private final IEmailService emailService;
     private final PaymentMapper paymentMapper;
+    private final PaymentReconciler paymentReconciler;
+    private final CouponReservation couponReservation;
 
     @Value("${stripe.secret.key}")
     private String stripeSecretKey;
@@ -121,6 +123,11 @@ public class PaymentServiceImpl implements IPaymentService {
                 if (currentStatus == PaymentStatus.SUCCESS ||
                         currentStatus == PaymentStatus.PARTIALLY_REFUNDED ||
                         currentStatus == PaymentStatus.REFUNDED) {
+                    throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, request.getOrderId().toString()));
+                }
+
+                // Lost webhook: Stripe already took the money. Mark it paid, never open a 2nd checkout.
+                if (paymentReconciler.reconcile(existingPayment)) {
                     throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, request.getOrderId().toString()));
                 }
 
@@ -216,22 +223,24 @@ public class PaymentServiceImpl implements IPaymentService {
 
     private void confirmAllOrdersAsPaid(Order masterOrder) {
         masterOrder.setStatus(OrderStatus.PAID);
+        couponReservation.confirm(masterOrder.getId());
 
-        List<OrderItem> allItems = new ArrayList<>();
+        // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
+        List<OrderMailItem> allItems = new ArrayList<>();
 
         if (masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty()) {
             for (Order subOrder : masterOrder.getSubOrders()) {
                 subOrder.setStatus(OrderStatus.PAID);
 
-                if (subOrder.getOrderItems() != null) {
-                    allItems.addAll(subOrder.getOrderItems());
-                }
+                List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
+                        : subOrder.getOrderItems().stream().map(OrderMailItem::from).toList();
+                allItems.addAll(storeItems);
 
                 if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
                     emailService.sendNewOrderNotificationToStore(
                             subOrder.getStore().getOwner().getEmail(),
                             masterOrder.getId().toString(),
-                            subOrder.getOrderItems(),
+                            storeItems,
                             subOrder.getStore().getOwner().getPreferredLanguage()
                     );
                 }
@@ -279,7 +288,12 @@ public class PaymentServiceImpl implements IPaymentService {
             if (openIntentId != null) {
                 PaymentIntent open = PaymentIntent.retrieve(openIntentId);
                 switch (open.getStatus()) {
-                    case "succeeded", "processing" ->
+                    case "succeeded" -> {
+                        // Charged but still PENDING here: the webhook was lost. Fix the order now.
+                        paymentReconciler.markPaid(orderId, open.getId());
+                        throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
+                    }
+                    case "processing" ->
                             throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
                     case "canceled" -> { /* create a fresh one below */ }
                     default -> {

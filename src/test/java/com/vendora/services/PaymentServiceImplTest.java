@@ -43,7 +43,9 @@ class PaymentServiceImplTest {
     @Mock IOrderService orderService;
     @Mock IEmailService emailService;
     @Mock PaymentMapper paymentMapper;
+    @Mock com.vendora.services.impl.PaymentReconciler paymentReconciler;
 
+    @Mock com.vendora.services.impl.CouponReservation couponReservation;
     @InjectMocks PaymentServiceImpl paymentService;
 
     private Order order;
@@ -146,6 +148,40 @@ class PaymentServiceImplTest {
 
             assertType(MessageType.PAYMENT_ALREADY_COMPLETED, ex);
             stripe.verify(() -> PaymentIntent.create(any(PaymentIntentCreateParams.class)), never());
+            // The webhook may have been lost: the charge is real, so the order is marked paid now.
+            verify(paymentReconciler).markPaid(ORDER_ID, "pi_paid");
+        }
+    }
+
+    @Test
+    void createPaymentIntent_processingIntent_throwsAlreadyCompletedWithoutMarkingPaid() {
+        pendingOrderWithOpenIntent("pi_proc");
+        PaymentIntent processing = stripeIntent("pi_proc", "processing");
+        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
+            stripe.when(() -> PaymentIntent.retrieve("pi_proc")).thenReturn(processing);
+
+            BaseException ex = assertThrows(BaseException.class,
+                    () -> paymentService.createPaymentIntent(ORDER_ID, OWNER_ID));
+
+            assertType(MessageType.PAYMENT_ALREADY_COMPLETED, ex);
+            verifyNoInteractions(paymentReconciler);
+        }
+    }
+
+    @Test
+    void createPayment_pendingPaymentAlreadyPaidAtStripe_marksPaidAndNeverOpensASecondCheckout() throws Exception {
+        pendingOrderWithOpenIntent("cs_paid");
+        when(paymentReconciler.reconcile(any(Payment.class))).thenReturn(true);
+        try (MockedStatic<com.stripe.model.checkout.Session> stripe =
+                     mockStatic(com.stripe.model.checkout.Session.class)) {
+
+            BaseException ex = assertThrows(BaseException.class,
+                    () -> paymentService.createPayment(request(), OWNER_ID));
+
+            assertType(MessageType.PAYMENT_ALREADY_COMPLETED, ex);
+            stripe.verify(() -> com.stripe.model.checkout.Session.create(
+                    any(com.stripe.param.checkout.SessionCreateParams.class)), never());
+            verify(paymentRepository, never()).save(any());
         }
     }
 

@@ -6,6 +6,7 @@ import com.vendora.dto.request.DtoCreateCouponRequest;
 import com.vendora.dto.response.DtoCart;
 import com.vendora.dto.response.DtoCouponResponse;
 import com.vendora.entities.*;
+import com.vendora.enums.CouponStatus;
 import com.vendora.enums.CouponType;
 import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
@@ -39,6 +40,7 @@ public class CouponServiceImpl implements ICouponService {
 
     private final CouponRepository couponRepository;
     private final CouponUsageRepository couponUsageRepository;
+    private final CouponReservation couponReservation;
     private final CartRepository cartRepository;
     private final CartMapper cartMapper;
     private final StoreRepository storeRepository;
@@ -143,7 +145,7 @@ public class CouponServiceImpl implements ICouponService {
         if (coupon.getExpiryDate() != null && coupon.getExpiryDate().isBefore(LocalDateTime.now())) {
             throw new BaseException(new ErrorMessage(MessageType.COUPON_EXPIRED, coupon.getCode()));
         }
-        if (coupon.getUsageLimit() != null && coupon.getUsageCount() >= coupon.getUsageLimit()) {
+        if (couponReservation.isFull(coupon)) {
             throw new BaseException(new ErrorMessage(MessageType.COUPON_USAGE_LIMIT_REACHED, coupon.getCode()));
         }
         if (couponUsageRepository.existsByCouponIdAndUserId(coupon.getId(), userId)) {
@@ -188,6 +190,7 @@ public class CouponServiceImpl implements ICouponService {
         BeanUtils.copyProperties(coupon, dto);
         dto.setStoreId(coupon.getStore().getId());
         dto.setStoreName(coupon.getStore().getName());
+        dto.setStatus(CouponStatus.of(coupon, LocalDateTime.now()));
         return dto;
     }
 }

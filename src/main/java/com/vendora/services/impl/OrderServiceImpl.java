@@ -1,5 +1,6 @@
 package com.vendora.services.impl;
 
+import com.stripe.exception.StripeException;
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
 import com.vendora.dto.response.DtoSseNotification;
@@ -44,7 +45,8 @@ public class OrderServiceImpl implements IOrderService {
     private final PaymentRepository paymentRepository;
     private final AddressRepository addressRepository;
     private final CouponRepository couponRepository;
-    private final CouponUsageRepository couponUsageRepository;
+    private final CouponReservation couponReservation;
+    private final PaymentReconciler paymentReconciler;
     private final IEmailService emailService;
     private final OrderMapper orderMapper;
     private final SseEmitterService sseEmitterService;
@@ -96,16 +98,9 @@ public class OrderServiceImpl implements IOrderService {
         Order savedMaster = orderRepository.save(masterOrder);
 
         if (cart.getAppliedCouponCode() != null) {
-            couponRepository.findByCodeIgnoreCase(cart.getAppliedCouponCode()).ifPresent(coupon -> {
-                coupon.setUsageCount(coupon.getUsageCount() + 1);
-                couponRepository.save(coupon);
-
-                CouponUsage usage = new CouponUsage();
-                usage.setCoupon(coupon);
-                usage.setUser(cart.getUser());
-                usage.setOrderId(savedMaster.getId());
-                couponUsageRepository.save(usage);
-            });
+            // Counted only when paid; the reservation holds a slot of the limit until then.
+            couponRepository.findByCodeIgnoreCase(cart.getAppliedCouponCode()).ifPresent(coupon ->
+                    couponReservation.reserve(coupon, cart.getUser(), savedMaster.getId()));
         }
 
         updateStocks(cart.getCartItems());
@@ -177,6 +172,37 @@ public class OrderServiceImpl implements IOrderService {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, order.getStatus().name()));
         }
 
+        // Ask Stripe first: a lost webhook leaves a charged order PENDING here (it gets marked
+        // PAID instead), and an open payment is closed so it can't be paid after cancelling.
+        Payment payment = paymentRepository.findByOrderId(orderId).orElse(null);
+        if (payment != null) {
+            boolean unpaid;
+            try {
+                unpaid = paymentReconciler.closeIfUnpaid(payment);
+            } catch (StripeException e) {
+                throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment check failed, try again"));
+            }
+            if (!unpaid) {
+                throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment already received"));
+            }
+        }
+
+        cancelUnpaid(order);
+        emailService.sendOrderCancellationEmail(order.getUser().getEmail(), orderId.toString(), "Your own choice", order.getUser().getPreferredLanguage());
+    }
+
+    @Override
+    @Transactional
+    public boolean expireUnpaidOrder(Long orderId) {
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order == null || order.getStatus() != OrderStatus.PENDING) return false;
+        cancelUnpaid(order);
+        return true;
+    }
+
+    /** PENDING → CANCELLED: payment failed, stock back, coupon reservation freed. */
+    private void cancelUnpaid(Order order) {
+        Long orderId = order.getId();
         order.setStatus(OrderStatus.CANCELLED);
 
         paymentRepository.findByOrderId(orderId).ifPresent(payment -> {
@@ -194,8 +220,8 @@ public class OrderServiceImpl implements IOrderService {
             restockItems(order.getOrderItems());
         }
 
+        couponReservation.release(orderId);
         orderRepository.save(order);
-        emailService.sendOrderCancellationEmail(order.getUser().getEmail(), orderId.toString(), "Your own choice", order.getUser().getPreferredLanguage());
     }
 
     @Override

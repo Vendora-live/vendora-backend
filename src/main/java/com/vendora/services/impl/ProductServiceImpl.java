@@ -19,6 +19,7 @@ import com.vendora.repositories.CategoryRepository;
 import com.vendora.repositories.ProductImageRepository;
 import com.vendora.repositories.ProductRepository;
 import com.vendora.repositories.ProductSpecifications;
+import com.vendora.repositories.ReviewRepository;
 import com.vendora.repositories.StoreRepository;
 import com.vendora.services.IFileStorageService;
 import com.vendora.services.IProductService;
@@ -40,6 +41,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -51,6 +55,7 @@ public class ProductServiceImpl implements IProductService {
     private final ProductImageRepository productImageRepository;
     private final IFileStorageService fileStorageService;
     private final ProductMapper productMapper;
+    private final ReviewRepository reviewRepository;
 
     @Override
     @Transactional
@@ -208,7 +213,22 @@ public class ProductServiceImpl implements IProductService {
     public DtoProduct findProductById(Long id) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, id.toString())));
-        return productMapper.toDto(product);
+        return withRatings(List.of(productMapper.toDto(product))).get(0);
+    }
+
+    /** Fills averageRating (1 decimal) and reviewCount with one grouped query for the whole list. */
+    private List<DtoProduct> withRatings(List<DtoProduct> products) {
+        if (products.isEmpty()) return products;
+        Map<Long, ReviewRepository.RatingStats> stats = reviewRepository
+                .findRatingStats(products.stream().map(DtoProduct::getId).toList()).stream()
+                .collect(Collectors.toMap(ReviewRepository.RatingStats::getProductId, Function.identity()));
+        for (DtoProduct dto : products) {
+            ReviewRepository.RatingStats s = stats.get(dto.getId());
+            if (s == null) continue;
+            dto.setAverageRating(Math.round(s.getAverage() * 10.0) / 10.0);
+            dto.setReviewCount(s.getCount());
+        }
+        return products;
     }
 
     @Override
@@ -222,9 +242,9 @@ public class ProductServiceImpl implements IProductService {
         Page<Product> productPage = productRepository.findAll(
                 ProductSpecifications.nameContains(search).and(ProductSpecifications.inCategory(categoryId)), pageable);
 
-        List<DtoProduct> dtoList = productPage.getContent().stream()
+        List<DtoProduct> dtoList = withRatings(productPage.getContent().stream()
                 .map(productMapper::toDto)
-                .toList();
+                .toList());
 
         return PagerUtil.toPageableResponse(productPage, dtoList);
     }
@@ -271,9 +291,9 @@ public class ProductServiceImpl implements IProductService {
         Pageable pageable = PagerUtil.toPageable(request);
         Page<Product> productPage = productRepository.findAllByStoreId(storeId, pageable);
 
-        List<DtoProduct> dtoList = productPage.getContent().stream()
+        List<DtoProduct> dtoList = withRatings(productPage.getContent().stream()
                 .map(productMapper::toDto)
-                .toList();
+                .toList());
 
         return PagerUtil.toPageableResponse(productPage, dtoList);
     }

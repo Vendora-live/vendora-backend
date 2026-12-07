@@ -1,6 +1,6 @@
 package com.vendora.services.impl;
 
-import com.vendora.entities.OrderItem;
+import com.vendora.mail.OrderMailItem;
 import com.vendora.mail.EmailSender;
 import com.vendora.services.IEmailService;
 import lombok.RequiredArgsConstructor;
@@ -124,7 +124,7 @@ public class EmailServiceImpl implements IEmailService {
                 + "</tr>";
     }
 
-    private String buildOrderItemsTable(List<OrderItem> items, String lang) {
+    private String buildOrderItemsTable(List<OrderMailItem> items, String lang) {
         boolean tr = isTr(lang);
         StringBuilder sb = new StringBuilder();
         sb.append("<table class=\"items-table\">")
@@ -134,11 +134,11 @@ public class EmailServiceImpl implements IEmailService {
                 .append("<th style=\"text-align:right;\">").append(tr ? "Fiyat" : "Price").append("</th>")
                 .append("</tr>");
 
-        for (OrderItem item : items) {
-            BigDecimal subtotal = item.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+        for (OrderMailItem item : items) {
+            BigDecimal subtotal = item.unitPrice().multiply(BigDecimal.valueOf(item.quantity()));
             sb.append("<tr>")
-                    .append("<td>").append(item.getProduct().getName()).append("</td>")
-                    .append("<td style=\"text-align:center;\">").append(item.getQuantity()).append("</td>")
+                    .append("<td>").append(item.productName()).append("</td>")
+                    .append("<td style=\"text-align:center;\">").append(item.quantity()).append("</td>")
                     .append("<td style=\"text-align:right;\">").append(String.format("%.2f TL", subtotal)).append("</td>")
                     .append("</tr>");
         }
@@ -254,7 +254,7 @@ public class EmailServiceImpl implements IEmailService {
     @Override
     @Async
     public void sendOrderConfirmationEmail(String toEmail, String orderNumber,
-                                           BigDecimal totalAmount, List<OrderItem> items, String lang) {
+                                           BigDecimal totalAmount, List<OrderMailItem> items, String lang) {
         boolean tr = isTr(lang);
 
         String content = "<h2 style=\"color:#111827;margin:0 0 8px;font-size:22px;\">"
@@ -364,7 +364,7 @@ public class EmailServiceImpl implements IEmailService {
     @Override
     @Async
     public void sendNewOrderNotificationToStore(String storeEmail, String orderNumber,
-                                                List<OrderItem> items, String lang) {
+                                                List<OrderMailItem> items, String lang) {
         boolean tr = isTr(lang);
 
         String content = "<h2 style=\"color:#111827;margin:0 0 8px;font-size:22px;\">"

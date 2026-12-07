@@ -5,6 +5,7 @@ import com.vendora.entities.*;
 import com.vendora.enums.OrderStatus;
 import com.vendora.enums.PaymentStatus;
 import com.vendora.exception.BaseException;
+import com.vendora.exception.MessageType;
 import com.vendora.mapper.OrderMapper;
 import com.vendora.repositories.*;
 import com.vendora.services.impl.OrderServiceImpl;
@@ -37,7 +38,8 @@ class OrderServiceImplTest {
     @Mock PaymentRepository paymentRepository;
     @Mock AddressRepository addressRepository;
     @Mock CouponRepository couponRepository;
-    @Mock CouponUsageRepository couponUsageRepository;
+    @Mock com.vendora.services.impl.CouponReservation couponReservation;
+    @Mock com.vendora.services.impl.PaymentReconciler paymentReconciler;
     @Mock IEmailService emailService;
     @Mock OrderMapper orderMapper;
     @Mock SseEmitterService sseEmitterService;
@@ -270,7 +272,7 @@ class OrderServiceImplTest {
     }
 
     @Test
-    void cancelOrder_sets_payment_FAILED_when_payment_exists() {
+    void cancelOrder_sets_payment_FAILED_when_payment_exists() throws Exception {
         masterOrder.setStatus(OrderStatus.PENDING);
         masterOrder.getSubOrders().clear();
 
@@ -283,11 +285,51 @@ class OrderServiceImplTest {
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
         when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         doNothing().when(emailService).sendOrderCancellationEmail(any(), any(), any(), any());
+        when(paymentReconciler.closeIfUnpaid(payment)).thenReturn(true);
 
         orderService.cancelOrder(masterOrder.getId(), user.getId());
 
         assertEquals(PaymentStatus.FAILED, payment.getStatus());
         verify(paymentRepository).save(payment);
+        verify(paymentReconciler).closeIfUnpaid(payment); // open Stripe payment closed first
+    }
+
+    // Lost webhook: Stripe has the money but the order still looks PENDING here.
+    @Test
+    void cancelOrder_refuses_when_stripe_already_charged_the_card() throws Exception {
+        masterOrder.setStatus(OrderStatus.PENDING);
+        masterOrder.getSubOrders().clear();
+        Payment payment = new Payment();
+        payment.setStatus(PaymentStatus.PENDING);
+
+        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
+        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentReconciler.closeIfUnpaid(payment)).thenReturn(false); // marked PAID instead
+
+        BaseException ex = assertThrows(BaseException.class, () ->
+                orderService.cancelOrder(masterOrder.getId(), user.getId()));
+
+        assertTrue(ex.getMessage().startsWith(MessageType.ORDER_CANNOT_BE_CANCELLED.getMessage()));
+        assertEquals(OrderStatus.PENDING, masterOrder.getStatus());
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        verifyNoInteractions(productService, emailService, couponReservation);
+    }
+
+    @Test
+    void cancelOrder_refuses_when_stripe_cannot_be_reached() throws Exception {
+        masterOrder.setStatus(OrderStatus.PENDING);
+        masterOrder.getSubOrders().clear();
+        Payment payment = new Payment();
+        payment.setStatus(PaymentStatus.PENDING);
+
+        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
+        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentReconciler.closeIfUnpaid(payment))
+                .thenThrow(new com.stripe.exception.ApiConnectionException("stripe down"));
+
+        assertThrows(BaseException.class, () ->
+                orderService.cancelOrder(masterOrder.getId(), user.getId()));
+        assertEquals(OrderStatus.PENDING, masterOrder.getStatus());
     }
 
     // ── findOrderById ownership ─────────────────────────────────────────────

@@ -1,7 +1,7 @@
 package com.vendora.services;
 
 
-import com.vendora.entities.OrderItem;
+import com.vendora.mail.OrderMailItem;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -14,7 +14,7 @@ public interface IEmailService {
     void sendWelcomeEmail(String toEmail, String lang);
 
     // --- Order ---
-    void sendOrderConfirmationEmail(String toEmail, String orderNumber, BigDecimal totalAmount, List<OrderItem> items, String lang);
+    void sendOrderConfirmationEmail(String toEmail, String orderNumber, BigDecimal totalAmount, List<OrderMailItem> items, String lang);
     void sendOrderCancellationEmail(String toEmail, String orderNumber, String reason, String lang);
 
     // --- Shipment ---
@@ -22,5 +22,5 @@ public interface IEmailService {
     void sendOrderDeliveredEmail(String toEmail, String orderNumber, String lang);
 
     // --- Store ---
-    void sendNewOrderNotificationToStore(String storeEmail, String orderNumber, List<OrderItem> items, String lang);
+    void sendNewOrderNotificationToStore(String storeEmail, String orderNumber, List<OrderMailItem> items, String lang);
 }

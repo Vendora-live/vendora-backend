@@ -28,23 +28,12 @@ class StoreReviewMapperTest {
     }
 
     @Test
-    void masks_local_part_keeping_first_character_and_domain() {
-        assertEquals("f***@gmail.com", mapWithEmail("furkan@gmail.com").getUserEmail());
+    void reviewer_name_is_masked_like_product_reviews() {
+        assertEquals("F*** D***", mapWithEmail("furkan.demirci@gmail.com").getReviewerName());
     }
 
     @Test
-    void one_character_local_part_is_masked_without_leaking() {
-        assertEquals("a***@x.com", mapWithEmail("a@x.com").getUserEmail());
-    }
-
-    @Test
-    void null_email_gives_null() {
-        assertNull(mapWithEmail(null).getUserEmail());
-    }
-
-    @Test
-    void invalid_email_without_at_sign_is_fully_masked() {
-        assertEquals("***", mapWithEmail("not-an-email").getUserEmail());
-        assertEquals("***", mapWithEmail("@gmail.com").getUserEmail());
+    void invalid_email_gives_fully_masked_name() {
+        assertEquals("***", mapWithEmail(null).getReviewerName());
     }
 }

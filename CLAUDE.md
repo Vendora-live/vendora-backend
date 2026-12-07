@@ -7,6 +7,7 @@ Workspace rules (TDD, git, Karpathy principles): `../CLAUDE.md`. Roadmap: `../PL
 - Unit tests: `./mvnw test -Dspring.profiles.active=test`
 - Integration tests (Testcontainers, needs Docker running): `./mvnw test -Dtest="**/*IntegrationTest"`
 - Run locally: `./mvnw spring-boot:run` (env vars below must be set)
+- IDE/local with profile `dev` only (`SPRING_PROFILES_ACTIVE=dev`): `application-dev.properties` imports `../.env` and defaults `DB_URL` to `localhost:5432/vendora_db`; mail goes to Mailpit.
 
 ## Package layout (`com.vendora`)
 ```
@@ -65,8 +66,14 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - Test properties under `src/test/resources` hold dummy values only; keep it that way.
 - Redis is optional at runtime: cart cache is cache-aside and rate-limit filters fail open on `DataAccessException`. New Redis calls must do the same.
 - `createPaymentIntent` is idempotent: a PENDING payment's open `pi_` intent is reused; `succeeded`/`processing` → PAYMENT_ALREADY_COMPLETED; `canceled` → new intent. Tests mock Stripe statics with `mockStatic(PaymentIntent.class)`.
+- Lost webhooks: `PaymentReconciler` asks Stripe for PENDING payments (on "Pay" again + a 5-min sweep over 2 min–24 h old ones) and marks them paid via `updatePaymentStatus` in a REQUIRES_NEW transaction, so the PAYMENT_ALREADY_COMPLETED thrown right after does not roll it back. Sweep is pushed out in test properties (`app.payments.reconcile-initial-delay-ms`).
+- Coupons go through `CouponReservation`: order placed → `CouponUsage` RESERVED (counts toward the limit, not `usageCount`), paid → USED + `usageCount`+1, cancelled/expired → row deleted. Limit checks = `usageCount` + RESERVED, on apply and again at order creation.
+- `UnpaidOrderExpiry` cancels master orders PENDING > 30 min (`app.orders.unpaid-timeout-minutes`), but first `PaymentReconciler.closeIfUnpaid` asks Stripe: charged → marked PAID, open intent/checkout → cancelled/expired so a cancelled order can't be paid. Sweep pushed out in test properties. The buyer's own `cancelOrder` does the same check first and answers ORDER_CANNOT_BE_CANCELLED when Stripe has the money (or can't be reached).
+- Column defaults: use `@ColumnDefault`, never a `columnDefinition` with `default ...` — `ddl-auto=update` re-issues the definition as an invalid `ALTER COLUMN ... SET DATA TYPE` on every start.
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
 - Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
+- `User` has no name fields: public reviewer names come from `utils/ReviewerName.fromEmail` (`F*** D***`), never the raw email. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
+- `@Async` methods (mails) get plain values only (`mail/OrderMailItem`), never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
 - CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
 
 ## Architecture direction (Phase 5)

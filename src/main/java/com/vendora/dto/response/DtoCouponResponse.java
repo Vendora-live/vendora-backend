@@ -1,6 +1,7 @@
 package com.vendora.dto.response;
 
 import com.vendora.dto.BaseDto;
+import com.vendora.enums.CouponStatus;
 import com.vendora.enums.CouponType;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -19,6 +20,7 @@ public class DtoCouponResponse extends BaseDto {
     private Integer usageLimit;
     private int usageCount;
     private boolean active;
+    private CouponStatus status;
     private Long storeId;
     private String storeName;
 }

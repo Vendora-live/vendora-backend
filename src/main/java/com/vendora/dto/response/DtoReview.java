@@ -10,6 +10,7 @@ import lombok.EqualsAndHashCode;
 public class DtoReview extends BaseDto {
     private Long productId;
     private Long userId;
+    private String reviewerName;
     private Integer starRating;
     private String commentText;
     private Sentiment sentiment;
