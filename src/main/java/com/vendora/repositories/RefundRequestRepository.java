@@ -20,6 +20,9 @@ public interface RefundRequestRepository extends JpaRepository<RefundRequest, Lo
     @Query("SELECT r FROM RefundRequest r WHERE r.subOrder.store.id = :storeId ORDER BY r.createdAt DESC")
     Page<RefundRequest> findByStoreIdOrderByCreatedAtDesc(@Param("storeId") Long storeId, Pageable pageable);
 
+    @Query("SELECT COUNT(r) FROM RefundRequest r WHERE r.subOrder.store.id = :storeId AND r.status = :status")
+    long countByStoreIdAndStatus(@Param("storeId") Long storeId, @Param("status") RefundRequestStatus status);
+
     boolean existsByOrderItemIdAndStatusIn(Long orderItemId, List<RefundRequestStatus> statuses);
 
     @Query("SELECT COUNT(r) FROM RefundRequest r WHERE r.subOrder.id = :subOrderId AND r.status = 'REFUNDED'")

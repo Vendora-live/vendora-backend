@@ -16,6 +16,8 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     Page<Product> findAllByStoreId(Long storeId, Pageable pageable);
 
+    long countByStoreIdAndStockQuantityLessThanEqual(Long storeId, Integer max);
+
     boolean existsBySku(String sku);
 
     @Query("SELECT p FROM Product p WHERE p.id = :productId AND p.store.owner.id = :ownerId")

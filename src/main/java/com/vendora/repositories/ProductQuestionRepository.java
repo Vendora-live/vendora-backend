@@ -13,5 +13,7 @@ public interface ProductQuestionRepository extends JpaRepository<ProductQuestion
 
     Page<ProductQuestion> findByProductStoreIdOrderByCreatedAtDesc(Long storeId, Pageable pageable);
 
+    long countByProductStoreIdAndAnswerTextIsNull(Long storeId);
+
     Page<ProductQuestion> findByProductStoreIdAndAnswerTextIsNullOrderByCreatedAtDesc(Long storeId, Pageable pageable);
 }

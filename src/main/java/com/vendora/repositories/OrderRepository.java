@@ -10,6 +10,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 @Repository
@@ -18,6 +21,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByUserIdAndParentOrderIsNullOrderByOrderDateDesc(Long userId, Pageable pageable);
 
     Page<Order> findByStoreIdOrderByOrderDateDesc(Long storeId, Pageable pageable);
+
+    long countByStoreIdAndParentOrderIsNotNullAndStatus(Long storeId, OrderStatus status);
+
+    @Query("SELECT COALESCE(SUM(o.grandTotal), 0) FROM Order o WHERE o.store.id = :storeId AND o.parentOrder IS NOT NULL AND o.orderDate >= :since AND o.status NOT IN :excluded")
+    BigDecimal sumSubOrderTotalsSince(@Param("storeId") Long storeId, @Param("since") LocalDateTime since,
+                                      @Param("excluded") Collection<OrderStatus> excluded);
 
     // For Analytics
     List<Order> findAllByStoreId(Long storeId);
