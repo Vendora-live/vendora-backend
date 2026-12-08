@@ -23,7 +23,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(value = {BaseException.class})
     public ResponseEntity<ApiError<?>> handleBaseException(BaseException ex, WebRequest request) {
-        return ResponseEntity.badRequest().body(createApiError(ex.getMessage(), request, HttpStatus.BAD_REQUEST));
+        return ResponseEntity.badRequest().body(createApiError(ex.getMessage(), request, HttpStatus.BAD_REQUEST,
+                ex.getMessageType() != null ? ex.getMessageType().name() : null));
     }
 
     @ExceptionHandler(value = {MethodArgumentNotValidException.class})
@@ -38,7 +39,7 @@ public class GlobalExceptionHandler {
                 map.put(fieldName, addValue(new ArrayList<>(), objError.getDefaultMessage()));
             }
         }
-        return ResponseEntity.badRequest().body(createApiError(map, request, HttpStatus.BAD_REQUEST));
+        return ResponseEntity.badRequest().body(createApiError(map, request, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR"));
     }
 
     private List<String> addValue(List<String> list, String newValue) {
@@ -55,6 +56,10 @@ public class GlobalExceptionHandler {
     }
 
     public <E> ApiError<E> createApiError(E message, WebRequest request, HttpStatus status) {
+        return createApiError(message, request, status, null);
+    }
+
+    public <E> ApiError<E> createApiError(E message, WebRequest request, HttpStatus status, String errorKey) {
         ApiError<E> apiError = new ApiError<>();
         apiError.setStatus(status.value());
 
@@ -64,6 +69,7 @@ public class GlobalExceptionHandler {
         exception.setHostName(getHostName());
 
         exception.setMessage(message);
+        exception.setErrorKey(errorKey);
 
         apiError.setException(exception);
 

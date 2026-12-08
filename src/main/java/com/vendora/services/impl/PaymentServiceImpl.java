@@ -9,7 +9,7 @@ import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
 import com.vendora.exception.MessageType;
 import com.vendora.entities.Order;
-import com.vendora.entities.OrderItem;
+import com.vendora.mail.OrderMailItem;
 import com.vendora.entities.Payment;
 import com.vendora.repositories.OrderRepository;
 import com.vendora.repositories.PaymentRepository;
@@ -23,9 +23,13 @@ import com.vendora.utils.RestPageableRequest;
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Event;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
+import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.net.Webhook;
+import com.vendora.dto.response.DtoPaymentIntentResponse;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,6 +41,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -48,6 +53,8 @@ public class PaymentServiceImpl implements IPaymentService {
     private final IOrderService orderService;
     private final IEmailService emailService;
     private final PaymentMapper paymentMapper;
+    private final PaymentReconciler paymentReconciler;
+    private final CouponReservation couponReservation;
 
     @Value("${stripe.secret.key}")
     private String stripeSecretKey;
@@ -90,10 +97,18 @@ public class PaymentServiceImpl implements IPaymentService {
         return session.getId();
     }
 
+    private Order getOwnedOrder(Long orderId, Long userId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
+        if (!order.getUser().getId().equals(userId)) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not access this order's payment."));
+        }
+        return order;
+    }
+
     @Override
-    public DtoPayment createPayment(DtoPaymentRequest request) {
-        Order order = orderRepository.findById(request.getOrderId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, request.getOrderId().toString())));
+    public DtoPayment createPayment(DtoPaymentRequest request, Long userId) {
+        Order order = getOwnedOrder(request.getOrderId(), userId);
 
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_ALREADY_CANCELLED, order.getId().toString()));
@@ -108,6 +123,11 @@ public class PaymentServiceImpl implements IPaymentService {
                 if (currentStatus == PaymentStatus.SUCCESS ||
                         currentStatus == PaymentStatus.PARTIALLY_REFUNDED ||
                         currentStatus == PaymentStatus.REFUNDED) {
+                    throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, request.getOrderId().toString()));
+                }
+
+                // Lost webhook: Stripe already took the money. Mark it paid, never open a 2nd checkout.
+                if (paymentReconciler.reconcile(existingPayment)) {
                     throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, request.getOrderId().toString()));
                 }
 
@@ -144,7 +164,8 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public DtoPayment findPaymentByOrderId(Long orderId) {
+    public DtoPayment findPaymentByOrderId(Long orderId, Long userId) {
+        getOwnedOrder(orderId, userId);
         Payment payment = paymentRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
 
@@ -152,7 +173,10 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public RestPageableEntity<DtoPayment> findPaymentsByUserId(Long userId, RestPageableRequest request) {
+    public RestPageableEntity<DtoPayment> findPaymentsByUserId(Long userId, Long callerId, RestPageableRequest request) {
+        if (!userId.equals(callerId)) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not view another user's payments."));
+        }
         if (request.getColumnName() == null || request.getColumnName().isEmpty()) {
             request.setColumnName("id");
             request.setAsc(false);
@@ -170,7 +194,8 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
-    public boolean hasSuccessfulPayment(Long orderId) {
+    public boolean hasSuccessfulPayment(Long orderId, Long userId) {
+        getOwnedOrder(orderId, userId);
         return paymentRepository.findByOrderId(orderId).stream()
                 .anyMatch(p -> p.getStatus() == PaymentStatus.SUCCESS);
     }
@@ -198,22 +223,24 @@ public class PaymentServiceImpl implements IPaymentService {
 
     private void confirmAllOrdersAsPaid(Order masterOrder) {
         masterOrder.setStatus(OrderStatus.PAID);
+        couponReservation.confirm(masterOrder.getId());
 
-        List<OrderItem> allItems = new ArrayList<>();
+        // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
+        List<OrderMailItem> allItems = new ArrayList<>();
 
         if (masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty()) {
             for (Order subOrder : masterOrder.getSubOrders()) {
                 subOrder.setStatus(OrderStatus.PAID);
 
-                if (subOrder.getOrderItems() != null) {
-                    allItems.addAll(subOrder.getOrderItems());
-                }
+                List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
+                        : subOrder.getOrderItems().stream().map(OrderMailItem::from).toList();
+                allItems.addAll(storeItems);
 
                 if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
                     emailService.sendNewOrderNotificationToStore(
                             subOrder.getStore().getOwner().getEmail(),
                             masterOrder.getId().toString(),
-                            subOrder.getOrderItems(),
+                            storeItems,
                             subOrder.getStore().getOwner().getPreferredLanguage()
                     );
                 }
@@ -229,6 +256,75 @@ public class PaymentServiceImpl implements IPaymentService {
                 allItems,
                 masterOrder.getUser().getPreferredLanguage()
         );
+    }
+
+    @Override
+    public DtoPaymentIntentResponse createPaymentIntent(Long orderId, Long userId) {
+        Order order = getOwnedOrder(orderId, userId);
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BaseException(new ErrorMessage(MessageType.ORDER_ALREADY_CANCELLED, orderId.toString()));
+        }
+
+        Optional<Payment> existing = paymentRepository.findByOrderId(orderId);
+        existing.ifPresent(p -> {
+            if (p.getStatus() == PaymentStatus.SUCCESS
+                    || p.getStatus() == PaymentStatus.PARTIALLY_REFUNDED
+                    || p.getStatus() == PaymentStatus.REFUNDED) {
+                throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
+            }
+        });
+
+        try {
+            Stripe.apiKey = stripeSecretKey;
+
+            // Idempotency: one open PaymentIntent per order. Reusing it means a second
+            // "Pay" tap (e.g. before the webhook arrives) can never charge twice.
+            String openIntentId = existing
+                    .filter(p -> p.getStatus() == PaymentStatus.PENDING)
+                    .map(Payment::getTransactionKey)
+                    .filter(key -> key != null && key.startsWith("pi_"))
+                    .orElse(null);
+            if (openIntentId != null) {
+                PaymentIntent open = PaymentIntent.retrieve(openIntentId);
+                switch (open.getStatus()) {
+                    case "succeeded" -> {
+                        // Charged but still PENDING here: the webhook was lost. Fix the order now.
+                        paymentReconciler.markPaid(orderId, open.getId());
+                        throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
+                    }
+                    case "processing" ->
+                            throw new BaseException(new ErrorMessage(MessageType.PAYMENT_ALREADY_COMPLETED, orderId.toString()));
+                    case "canceled" -> { /* create a fresh one below */ }
+                    default -> {
+                        return new DtoPaymentIntentResponse(open.getClientSecret(), open.getId());
+                    }
+                }
+            }
+
+            PaymentIntentCreateParams params = PaymentIntentCreateParams.builder()
+                    .setAmount(order.getGrandTotal().multiply(BigDecimal.valueOf(100)).longValue())
+                    .setCurrency("try")
+                    .setReceiptEmail(order.getUser().getEmail())
+                    .putMetadata("orderId", orderId.toString())
+                    .build();
+
+            PaymentIntent intent = PaymentIntent.create(params);
+
+            Payment payment = paymentRepository.findByOrderId(orderId).orElse(new Payment());
+            payment.setOrder(order);
+            payment.setAmount(order.getGrandTotal());
+            payment.setPaymentMethod(PaymentMethod.CREDIT_CARD);
+            payment.setTransactionKey(intent.getId());
+            payment.setStatus(PaymentStatus.PENDING);
+            if (payment.getCreatedAt() == null) payment.setCreatedAt(LocalDateTime.now());
+            payment.setUpdatedAt(LocalDateTime.now());
+            paymentRepository.save(payment);
+
+            return new DtoPaymentIntentResponse(intent.getClientSecret(), intent.getId());
+        } catch (StripeException e) {
+            throw new RuntimeException("Stripe payment intent creation failed", e);
+        }
     }
 
     @Override
@@ -252,6 +348,17 @@ public class PaymentServiceImpl implements IPaymentService {
                         String orderIdStr = session.getMetadata().get("orderId");
                         if (orderIdStr != null) {
                             updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.FAILED, session.getId(), null);
+                        }
+                    }
+                }
+                case "payment_intent.succeeded" -> {
+                    // Mobile Payment Sheet akışından gelen onay
+                    StripeObject obj = event.getData().getObject();
+                    if (obj instanceof PaymentIntent intent) {
+                        String orderIdStr = intent.getMetadata().get("orderId");
+                        if (orderIdStr != null) {
+                            updatePaymentStatus(Long.parseLong(orderIdStr), PaymentStatus.SUCCESS,
+                                    intent.getId(), intent.getId());
                         }
                     }
                 }

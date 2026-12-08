@@ -24,8 +24,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findByParentOrderId(Long parentOrderId);
 
+    /** Unpaid-order expiry: master orders still in [status] placed before [cutoff]. */
+    List<Order> findByStatusAndParentOrderIsNullAndOrderDateBefore(OrderStatus status, java.time.LocalDateTime cutoff);
+
     @Query("SELECT COUNT(o) > 0 FROM Order o JOIN o.orderItems oi WHERE o.user.id = :userId AND oi.product.id = :productId AND o.status = :status")
     boolean hasUserPurchasedAndReceivedProduct(@Param("userId") Long userId, @Param("productId") Long productId, @Param("status") OrderStatus orderStatus);
+
+    @Query("SELECT COUNT(o) > 0 FROM Order o WHERE o.user.id = :userId AND o.store.id = :storeId AND o.status = :status AND o.parentOrder IS NOT NULL")
+    boolean hasUserReceivedOrderFromStore(@Param("userId") Long userId, @Param("storeId") Long storeId, @Param("status") OrderStatus status);
 
     @Query("SELECT oi FROM OrderItem oi WHERE oi.id = :orderItemId AND oi.order.user.id = :userId")
     java.util.Optional<com.vendora.entities.OrderItem> findOrderItemByIdAndUserId(

@@ -1,6 +1,10 @@
 package com.vendora.services.impl;
 
+import com.opencsv.CSVReader;
+import com.opencsv.exceptions.CsvValidationException;
 import com.vendora.dto.request.DtoProductRequest;
+import com.vendora.dto.response.DtoBulkImportResponse;
+import com.vendora.dto.response.DtoBulkImportRow;
 import com.vendora.dto.response.DtoProduct;
 import com.vendora.dto.response.DtoProductImage;
 import com.vendora.entities.Category;
@@ -14,6 +18,8 @@ import com.vendora.exception.MessageType;
 import com.vendora.repositories.CategoryRepository;
 import com.vendora.repositories.ProductImageRepository;
 import com.vendora.repositories.ProductRepository;
+import com.vendora.repositories.ProductSpecifications;
+import com.vendora.repositories.ReviewRepository;
 import com.vendora.repositories.StoreRepository;
 import com.vendora.services.IFileStorageService;
 import com.vendora.services.IProductService;
@@ -28,7 +34,16 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +55,7 @@ public class ProductServiceImpl implements IProductService {
     private final ProductImageRepository productImageRepository;
     private final IFileStorageService fileStorageService;
     private final ProductMapper productMapper;
+    private final ReviewRepository reviewRepository;
 
     @Override
     @Transactional
@@ -64,6 +80,124 @@ public class ProductServiceImpl implements IProductService {
         return productMapper.toDto(productRepository.save(product));
     }
 
+    @Override
+    public DtoBulkImportResponse bulkImportProducts(MultipartFile csvFile, Long storeId, Long userId) {
+        if (csvFile == null || csvFile.isEmpty()) {
+            throw new BaseException(new ErrorMessage(MessageType.BULK_IMPORT_INVALID_FILE, ""));
+        }
+
+        Store store = storeRepository.findByIdAndOwnerId(storeId, userId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, storeId.toString())));
+
+        List<DtoBulkImportRow> rows = new ArrayList<>();
+        int rowNumber = 0;
+
+        try (CSVReader reader = new CSVReader(new InputStreamReader(csvFile.getInputStream(), StandardCharsets.UTF_8))) {
+            String[] header = reader.readNext();
+            if (header == null) {
+                throw new BaseException(new ErrorMessage(MessageType.BULK_IMPORT_INVALID_FILE, ""));
+            }
+
+            String[] expectedHeader = {"name", "sku", "description", "unitPrice", "stockQuantity", "categoryId"};
+            boolean headerValid = Arrays.stream(header)
+                    .map(String::trim)
+                    .map(String::toLowerCase)
+                    .toList()
+                    .equals(Arrays.asList(expectedHeader));
+
+            if (!headerValid) {
+                throw new BaseException(new ErrorMessage(MessageType.BULK_IMPORT_INVALID_HEADER, ""));
+            }
+
+            String[] line;
+            while ((line = reader.readNext()) != null) {
+                rowNumber++;
+                if (line.length < 5) {
+                    rows.add(new DtoBulkImportRow(rowNumber, false, "", "", "Insufficient columns (need at least 5)"));
+                    continue;
+                }
+
+                String name = line[0].trim();
+                String sku = line[1].trim();
+                String description = line[2].trim();
+                String unitPriceStr = line[3].trim();
+                String stockQtyStr = line[4].trim();
+                String categoryIdStr = line.length > 5 ? line[5].trim() : "";
+
+                if (name.isEmpty() || sku.isEmpty()) {
+                    rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, "Name and SKU are required"));
+                    continue;
+                }
+
+                BigDecimal unitPrice;
+                int stockQuantity;
+                try {
+                    unitPrice = new BigDecimal(unitPriceStr);
+                    stockQuantity = Integer.parseInt(stockQtyStr);
+                } catch (NumberFormatException e) {
+                    rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, "Invalid unitPrice or stockQuantity"));
+                    continue;
+                }
+
+                if (unitPrice.compareTo(BigDecimal.ZERO) <= 0 || stockQuantity < 0) {
+                    rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, "unitPrice must be > 0 and stockQuantity >= 0"));
+                    continue;
+                }
+
+                if (productRepository.existsBySku(sku)) {
+                    rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, "SKU already exists: " + sku));
+                    continue;
+                }
+
+                Long categoryId = null;
+                if (!categoryIdStr.isEmpty()) {
+                    try {
+                        categoryId = Long.parseLong(categoryIdStr);
+                        final Long finalCategoryId = categoryId;
+                        categoryRepository.findById(finalCategoryId)
+                                .orElseThrow(() -> new IllegalArgumentException("Category not found: " + finalCategoryId));
+                    } catch (NumberFormatException e) {
+                        rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, "Invalid categoryId"));
+                        continue;
+                    } catch (IllegalArgumentException e) {
+                        rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, e.getMessage()));
+                        continue;
+                    }
+                }
+
+                try {
+                    Product product = new Product();
+                    product.setName(name);
+                    product.setSku(sku);
+                    product.setDescription(description.isEmpty() ? null : description);
+                    product.setUnitPrice(unitPrice);
+                    product.setStockQuantity(stockQuantity);
+                    product.setStore(store);
+
+                    if (categoryId != null) {
+                        final Long fCatId = categoryId;
+                        Category category = categoryRepository.findById(fCatId).orElse(null);
+                        product.setCategory(category);
+                    }
+
+                    productRepository.save(product);
+                    rows.add(new DtoBulkImportRow(rowNumber, true, sku, name, null));
+                } catch (Exception e) {
+                    rows.add(new DtoBulkImportRow(rowNumber, false, sku, name, "Save failed: " + e.getMessage()));
+                }
+            }
+        } catch (IOException | CsvValidationException e) {
+            throw new BaseException(new ErrorMessage(MessageType.BULK_IMPORT_INVALID_FILE, e.getMessage()));
+        }
+
+        DtoBulkImportResponse response = new DtoBulkImportResponse();
+        response.setTotalRows(rowNumber);
+        response.setSuccessCount((int) rows.stream().filter(DtoBulkImportRow::isSuccess).count());
+        response.setFailCount((int) rows.stream().filter(r -> !r.isSuccess()).count());
+        response.setRows(rows);
+        return response;
+    }
+
     private Product getProductIfOwner(Long productId, Long userId) {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString())));
@@ -79,22 +213,38 @@ public class ProductServiceImpl implements IProductService {
     public DtoProduct findProductById(Long id) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, id.toString())));
-        return productMapper.toDto(product);
+        return withRatings(List.of(productMapper.toDto(product))).get(0);
+    }
+
+    /** Fills averageRating (1 decimal) and reviewCount with one grouped query for the whole list. */
+    private List<DtoProduct> withRatings(List<DtoProduct> products) {
+        if (products.isEmpty()) return products;
+        Map<Long, ReviewRepository.RatingStats> stats = reviewRepository
+                .findRatingStats(products.stream().map(DtoProduct::getId).toList()).stream()
+                .collect(Collectors.toMap(ReviewRepository.RatingStats::getProductId, Function.identity()));
+        for (DtoProduct dto : products) {
+            ReviewRepository.RatingStats s = stats.get(dto.getId());
+            if (s == null) continue;
+            dto.setAverageRating(Math.round(s.getAverage() * 10.0) / 10.0);
+            dto.setReviewCount(s.getCount());
+        }
+        return products;
     }
 
     @Override
-    public RestPageableEntity<DtoProduct> findAllProducts(RestPageableRequest request) {
+    public RestPageableEntity<DtoProduct> findAllProducts(RestPageableRequest request, String search, Long categoryId) {
         if (request.getColumnName() == null || request.getColumnName().isEmpty()) {
             request.setColumnName("id");
             request.setAsc(false);
         }
 
         Pageable pageable = PagerUtil.toPageable(request);
-        Page<Product> productPage = productRepository.findAll(pageable);
+        Page<Product> productPage = productRepository.findAll(
+                ProductSpecifications.nameContains(search).and(ProductSpecifications.inCategory(categoryId)), pageable);
 
-        List<DtoProduct> dtoList = productPage.getContent().stream()
+        List<DtoProduct> dtoList = withRatings(productPage.getContent().stream()
                 .map(productMapper::toDto)
-                .toList();
+                .toList());
 
         return PagerUtil.toPageableResponse(productPage, dtoList);
     }
@@ -141,9 +291,9 @@ public class ProductServiceImpl implements IProductService {
         Pageable pageable = PagerUtil.toPageable(request);
         Page<Product> productPage = productRepository.findAllByStoreId(storeId, pageable);
 
-        List<DtoProduct> dtoList = productPage.getContent().stream()
+        List<DtoProduct> dtoList = withRatings(productPage.getContent().stream()
                 .map(productMapper::toDto)
-                .toList();
+                .toList());
 
         return PagerUtil.toPageableResponse(productPage, dtoList);
     }

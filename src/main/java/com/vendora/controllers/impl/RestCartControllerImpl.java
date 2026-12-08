@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestCartController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoCartItemRequest;
 import com.vendora.dto.response.DtoCart;
-import com.vendora.entities.User;
 import com.vendora.services.ICartService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -75,7 +74,4 @@ public class RestCartControllerImpl extends RestBaseController implements IRestC
         return ok();
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

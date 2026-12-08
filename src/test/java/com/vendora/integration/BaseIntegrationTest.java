@@ -1,0 +1,230 @@
+package com.vendora.integration;
+
+import com.vendora.entities.*;
+import com.vendora.enums.*;
+import com.vendora.repositories.*;
+import com.vendora.security.JwtService;
+import com.vendora.services.IEmailService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import com.vendora.starter.VendoraBackendApplication;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.PostgreSQLContainer;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
+
+/**
+ * Singleton container pattern: containers start once per JVM and are reused
+ * across all test classes, so the Spring ApplicationContext is cached correctly.
+ */
+@SpringBootTest(webEnvironment = RANDOM_PORT, classes = VendoraBackendApplication.class)
+@ActiveProfiles("integration-test")
+public abstract class BaseIntegrationTest {
+
+    // Containers start once and live for the entire test run
+    static final PostgreSQLContainer<?> POSTGRES;
+    @SuppressWarnings("resource")
+    static final GenericContainer<?> REDIS;
+
+    static {
+        POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+                .withDatabaseName("vendora_test")
+                .withUsername("test")
+                .withPassword("test");
+        POSTGRES.start();
+
+        REDIS = new GenericContainer<>("redis:7-alpine")
+                .withExposedPorts(6379);
+        REDIS.start();
+    }
+
+    @DynamicPropertySource
+    static void dynamicProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registry.add("spring.data.redis.host", REDIS::getHost);
+        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    @MockBean
+    protected IEmailService emailService;
+
+    @Autowired
+    protected TestRestTemplate restTemplate;
+
+    @Autowired
+    protected UserRepository userRepository;
+
+    @Autowired
+    protected CartRepository cartRepository;
+
+    @Autowired
+    protected StoreRepository storeRepository;
+
+    @Autowired
+    protected ProductRepository productRepository;
+
+    @Autowired
+    protected AddressRepository addressRepository;
+
+    @Autowired
+    protected OrderRepository orderRepository;
+
+    @Autowired
+    protected PaymentRepository paymentRepository;
+
+    @Autowired
+    protected RefundRequestRepository refundRequestRepository;
+
+    @Autowired
+    protected JwtService jwtService;
+
+    @Autowired
+    protected PasswordEncoder passwordEncoder;
+
+    @PersistenceContext
+    protected EntityManager em;
+
+    @Autowired
+    protected PlatformTransactionManager txManager;
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    protected static String uid() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    protected User createActiveUser(String email, String password, RoleType role) {
+        User user = new User();
+        user.setEmail(email);
+        user.setPasswordHash(passwordEncoder.encode(password));
+        user.setRoleType(role);
+        user.setActive(true);
+        user = userRepository.save(user);
+
+        Cart cart = new Cart();
+        cart.setUser(user);
+        cart.setTotalPrice(java.math.BigDecimal.ZERO);
+        cartRepository.save(cart);
+
+        return user;
+    }
+
+    protected Store createStore(User owner) {
+        Store store = new Store();
+        store.setName("Test Store " + uid());
+        store.setStatus("ACTIVE");
+        store.setOwner(owner);
+        return storeRepository.save(store);
+    }
+
+    protected Product createProduct(Store store, BigDecimal price) {
+        Product product = new Product();
+        product.setName("Test Product");
+        product.setSku("SKU-" + uid());
+        product.setUnitPrice(price);
+        product.setStockQuantity(100);
+        product.setStore(store);
+        return productRepository.save(product);
+    }
+
+    protected Address createAddress(User user) {
+        Address address = new Address();
+        address.setUser(user);
+        address.setCity("Istanbul");
+        address.setDistrict("Kadikoy");
+        address.setFullAddress("Test Street 1");
+        address.setPhoneNumber("5551234567");
+        address.setZipCode("34710");
+        return addressRepository.save(address);
+    }
+
+    protected Order createOrder(User user, Address address, Order parent, OrderStatus status) {
+        Order order = new Order();
+        order.setUser(user);
+        order.setAddress(address);
+        order.setStatus(status);
+        order.setGrandTotal(new BigDecimal("100.00"));
+        order.setSubtotal(new BigDecimal("100.00"));
+        order.setShippingCost(BigDecimal.ZERO);
+        order.setOrderDate(LocalDateTime.now());
+        order.setDiscountAmount(BigDecimal.ZERO);
+        if (parent != null) {
+            order.setParentOrder(parent);
+        }
+        return orderRepository.save(order);
+    }
+
+    protected Order createDeliveredSubOrder(User user, Address address, Order parent, Store store,
+                                            LocalDateTime deliveredAt) {
+        Order sub = createOrder(user, address, parent, OrderStatus.DELIVERED);
+        sub.setStore(store);
+        sub.setDeliveredAt(deliveredAt);
+        return orderRepository.save(sub);
+    }
+
+    /**
+     * Persists an OrderItem via EntityManager inside a transaction so the
+     * generated ID is accessible on the returned (detached) object.
+     */
+    protected OrderItem createOrderItem(Order order, Product product, int quantity) {
+        return new TransactionTemplate(txManager).execute(status -> {
+            OrderItem item = new OrderItem();
+            item.setProduct(em.getReference(Product.class, product.getId()));
+            item.setOrder(em.getReference(Order.class, order.getId()));
+            item.setQuantity(quantity);
+            item.setPrice(product.getUnitPrice());
+            em.persist(item);
+            em.flush();
+            return item;
+        });
+    }
+
+    protected Payment createPendingPayment(Order order, String sessionId) {
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setAmount(order.getGrandTotal());
+        payment.setPaymentMethod(PaymentMethod.CREDIT_CARD);
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setTransactionKey(sessionId);
+        return paymentRepository.save(payment);
+    }
+
+    protected Payment createSuccessfulPayment(Order order, String sessionId, String paymentIntentId) {
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setAmount(order.getGrandTotal());
+        payment.setPaymentMethod(PaymentMethod.CREDIT_CARD);
+        payment.setStatus(PaymentStatus.SUCCESS);
+        payment.setTransactionKey(sessionId);
+        payment.setPaymentIntentId(paymentIntentId);
+        return paymentRepository.save(payment);
+    }
+
+    protected String tokenFor(User user) {
+        return jwtService.generateAccessToken(user);
+    }
+
+    protected HttpHeaders bearerHeaders(String token) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return headers;
+    }
+}

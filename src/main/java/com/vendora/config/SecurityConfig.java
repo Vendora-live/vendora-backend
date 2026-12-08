@@ -48,6 +48,8 @@ public class SecurityConfig {
 
                         // auth
                         .requestMatchers("/api/auth/**").permitAll()
+                        // Spring forwards unhandled exceptions here; if it needs auth, every 500 turns into an empty 401.
+                        .requestMatchers("/error").permitAll()
 
                         // oauth2
                         .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
@@ -74,6 +76,16 @@ public class SecurityConfig {
                         // swagger
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
 
+                        // stores (reads are public; writes keep their method-level rules)
+                        .requestMatchers(HttpMethod.GET, "/api/stores/my-stores").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/stores", "/api/stores/*").permitAll()
+
+                        // product reviews (list is public)
+                        .requestMatchers(HttpMethod.GET, "/api/reviews/product/**").permitAll()
+
+                        // shipment tracking by number (slim DTO, public)
+                        .requestMatchers(HttpMethod.GET, "/api/shipments/track/*").permitAll()
+
                         // product questions (list is public)
                         .requestMatchers(HttpMethod.GET, "/api/questions/product/**").permitAll()
 
@@ -94,6 +106,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/coupons/apply").hasRole("INDIVIDUAL")
                         .requestMatchers(HttpMethod.DELETE, "/api/coupons/remove").hasRole("INDIVIDUAL")
                         .requestMatchers(HttpMethod.DELETE, "/api/coupons/**").hasAnyRole("CORPORATE", "ADMIN")
+
+                        // store reviews (GET public, POST individual)
+                        .requestMatchers(HttpMethod.GET, "/api/store-reviews/store/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/store-reviews").hasRole("INDIVIDUAL")
+                        .requestMatchers(HttpMethod.GET, "/api/store-reviews/my").hasRole("INDIVIDUAL")
 
                         .anyRequest().authenticated()
                 )

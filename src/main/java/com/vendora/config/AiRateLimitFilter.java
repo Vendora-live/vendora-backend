@@ -6,6 +6,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,6 +24,7 @@ import java.time.Duration;
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class AiRateLimitFilter extends OncePerRequestFilter {
 
     private static final int MAX_REQUESTS_PER_MINUTE = 10;
@@ -47,11 +50,19 @@ public class AiRateLimitFilter extends OncePerRequestFilter {
 
         String key = KEY_PREFIX + currentUser.getId();
 
-        Long count = redisTemplate.opsForValue().increment(key);
+        Long count;
+        try {
+            count = redisTemplate.opsForValue().increment(key);
 
-        // İlk istek: TTL'i 60 saniye olarak ayarla
-        if (count != null && count == 1) {
-            redisTemplate.expire(key, Duration.ofMinutes(1));
+            // İlk istek: TTL'i 60 saniye olarak ayarla
+            if (count != null && count == 1) {
+                redisTemplate.expire(key, Duration.ofMinutes(1));
+            }
+        } catch (DataAccessException e) {
+            // Fail open: Redis kesintisi AI isteklerini engellemesin.
+            log.warn("[RateLimit] Redis unavailable, skipping AI limit: {}", e.getMessage());
+            filterChain.doFilter(request, response);
+            return;
         }
 
         if (count != null && count > MAX_REQUESTS_PER_MINUTE) {

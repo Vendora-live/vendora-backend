@@ -1,6 +1,8 @@
 package com.vendora.entities;
 
+import com.vendora.enums.CouponUsageStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnDefault;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -31,6 +33,14 @@ public class CouponUsage {
     private User user;
 
     private Long orderId;
+
+    // Existing rows were counted at order time, so they default to USED.
+    @Enumerated(EnumType.STRING)
+    // @ColumnDefault, not columnDefinition: ddl-auto=update re-issues columnDefinition as an
+    // invalid "ALTER ... SET DATA TYPE varchar(16) default ..." on every start.
+    @ColumnDefault("'USED'")
+    @Column(nullable = false, length = 16)
+    private CouponUsageStatus status = CouponUsageStatus.RESERVED;
 
     @Column(nullable = false)
     private LocalDateTime usedAt = LocalDateTime.now();

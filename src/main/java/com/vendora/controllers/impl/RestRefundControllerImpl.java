@@ -5,7 +5,6 @@ import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoRefundRequest;
 import com.vendora.dto.request.DtoRejectRefundRequest;
 import com.vendora.dto.response.DtoRefundResponse;
-import com.vendora.entities.User;
 import com.vendora.services.IRefundService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -58,7 +57,7 @@ public class RestRefundControllerImpl extends RestBaseController implements IRes
             @PathVariable Long refundId,
             @RequestParam Long storeId,
             @AuthenticationPrincipal UserDetails userDetails) {
-        return ok(refundService.approveRefund(refundId, storeId));
+        return ok(refundService.approveRefund(refundId, storeId, getUserIdByToken(userDetails)));
     }
 
     @PatchMapping("/{refundId}/reject")
@@ -69,7 +68,7 @@ public class RestRefundControllerImpl extends RestBaseController implements IRes
             @RequestParam Long storeId,
             @RequestBody DtoRejectRefundRequest request,
             @AuthenticationPrincipal UserDetails userDetails) {
-        return ok(refundService.rejectRefund(refundId, request, storeId));
+        return ok(refundService.rejectRefund(refundId, request, storeId, getUserIdByToken(userDetails)));
     }
 
     @GetMapping("/admin/all")
@@ -80,7 +79,4 @@ public class RestRefundControllerImpl extends RestBaseController implements IRes
         return ok(refundService.getAllRefundRequests(request));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

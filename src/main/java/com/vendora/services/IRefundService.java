@@ -14,9 +14,9 @@ public interface IRefundService {
 
     RestPageableEntity<DtoRefundResponse> getRefundRequestsByStore(Long storeId, Long userId, RestPageableRequest request);
 
-    DtoRefundResponse approveRefund(Long refundId, Long storeId);
+    DtoRefundResponse approveRefund(Long refundId, Long storeId, Long userId);
 
-    DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId);
+    DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId, Long userId);
 
     RestPageableEntity<DtoRefundResponse> getAllRefundRequests(RestPageableRequest request);
 }

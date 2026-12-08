@@ -19,4 +19,7 @@ public class DtoProduct extends BaseDto {
     private Integer stockQuantity;
     private Long storeId;
     private String categoryName;
+    /** Null when there are no reviews. */
+    private Double averageRating;
+    private long reviewCount;
 }

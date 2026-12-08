@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestChatMessageController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoChatMessageRequest;
 import com.vendora.dto.response.DtoChatMessageResponse;
-import com.vendora.entities.User;
 import com.vendora.services.IChatMessageService;
 import com.vendora.utils.RootEntity;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +37,4 @@ public class RestChatMessageControllerImpl extends RestBaseController implements
         return ok(chatMessageService.getMessages(historyId, getUserIdByToken(userDetails)));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

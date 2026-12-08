@@ -1,6 +1,8 @@
 package com.vendora.controllers;
 
 import com.vendora.utils.RootEntity;
+import com.vendora.utils.TokenUtil;
+import org.springframework.security.core.userdetails.UserDetails;
 
 public class RestBaseController {
 
@@ -14,5 +16,9 @@ public class RestBaseController {
 
     public RootEntity<Void> ok() {
         return RootEntity.ok();
+    }
+
+    protected Long getUserIdByToken(UserDetails userDetails) {
+        return TokenUtil.getUserIdByToken(userDetails);
     }
 }

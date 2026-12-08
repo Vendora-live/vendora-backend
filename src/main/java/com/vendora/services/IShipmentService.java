@@ -2,6 +2,7 @@ package com.vendora.services;
 
 import com.vendora.dto.request.DtoShipmentRequest;
 import com.vendora.dto.response.DtoShipment;
+import com.vendora.dto.response.DtoShipmentTracking;
 import com.vendora.enums.ShipmentStatus;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -12,7 +13,7 @@ public interface IShipmentService {
 
     DtoShipment updateStatusByAdmin(Long shipmentId, ShipmentStatus newStatus);
 
-    DtoShipment findByTrackingNumber(String trackingNumber);
+    DtoShipmentTracking findByTrackingNumber(String trackingNumber);
 
     DtoShipment cancelShipment(Long shipmentId);
 

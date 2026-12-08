@@ -4,7 +4,7 @@ import com.vendora.controllers.IRestShipmentController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoShipmentRequest;
 import com.vendora.dto.response.DtoShipment;
-import com.vendora.entities.User;
+import com.vendora.dto.response.DtoShipmentTracking;
 import com.vendora.enums.ShipmentStatus;
 import com.vendora.services.IShipmentService;
 import com.vendora.utils.RestPageableEntity;
@@ -40,7 +40,7 @@ public class RestShipmentControllerImpl extends RestBaseController implements IR
 
     @GetMapping("/track/{trackingNumber}")
     @Override
-    public RootEntity<DtoShipment> trackShipment(@PathVariable String trackingNumber) {
+    public RootEntity<DtoShipmentTracking> trackShipment(@PathVariable String trackingNumber) {
         return ok(shipmentService.findByTrackingNumber(trackingNumber));
     }
 
@@ -76,7 +76,4 @@ public class RestShipmentControllerImpl extends RestBaseController implements IR
         return ok(shipmentService.findShipmentByOrderId(orderId, getUserIdByToken(userDetails)));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

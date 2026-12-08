@@ -15,7 +15,7 @@ public interface IRestOrderController {
 
     RootEntity<RestPageableEntity<DtoOrder>> findMyOrders(UserDetails userDetails, RestPageableRequest request);
 
-    RootEntity<DtoOrder> findOrderById(Long orderId);
+    RootEntity<DtoOrder> findOrderById(Long orderId, UserDetails userDetails);
 
     RootEntity<Void> cancelOrder(Long orderId, UserDetails userDetails);
 

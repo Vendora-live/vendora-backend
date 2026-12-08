@@ -1,17 +1,26 @@
-name: CI/CD — Backend
+name: Release — Backend
 
+# Manual only: "Run workflow" in the Actions tab, or push a v* tag.
+# Runs the full CI first, then pushes the image and deploys.
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    tags: ['v*']
+
+concurrency:
+  group: release-backend
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   build-push:
     name: Build & Push
+    needs: ci
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -19,26 +28,26 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set lowercase owner
         run: echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build & push backend image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name == 'push' }}
+          push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.OWNER }}/vendora-backend:latest
             ${{ env.REGISTRY }}/${{ env.OWNER }}/vendora-backend:${{ github.sha }}
@@ -49,7 +58,6 @@ jobs:
     name: Deploy to Production
     needs: build-push
     runs-on: ubuntu-latest
-    if: github.event_name == 'push'
 
     steps:
       - name: SSH & deploy

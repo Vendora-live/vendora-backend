@@ -23,6 +23,8 @@ import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -39,6 +41,7 @@ import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class CartServiceImpl implements ICartService {
 
     private final CartRepository cartRepository;
@@ -55,7 +58,7 @@ public class CartServiceImpl implements ICartService {
     @Override
     public DtoCart findCartByUserId(Long userId) {
         String key = CART_KEY_PREFIX + userId;
-        String cached = redisTemplate.opsForValue().get(key);
+        String cached = readCartFromCache(key);
         if (cached != null) {
             try {
                 return objectMapper.readValue(cached, DtoCart.class);
@@ -141,7 +144,11 @@ public class CartServiceImpl implements ICartService {
         cart.setAppliedCouponCode(null);
         cart.setDiscountAmount(BigDecimal.ZERO);
         cartRepository.save(cart);
-        redisTemplate.delete(CART_KEY_PREFIX + userId);
+        try {
+            redisTemplate.delete(CART_KEY_PREFIX + userId);
+        } catch (DataAccessException e) {
+            log.warn("[Cache] Redis unavailable, cart cache not evicted for user {}: {}", userId, e.getMessage());
+        }
     }
 
     @Override
@@ -226,11 +233,24 @@ public class CartServiceImpl implements ICartService {
         }
     }
 
+    // Cache-aside: Redis only speeds reads up; if it is down we fall back to the database.
+    private String readCartFromCache(String key) {
+        try {
+            return redisTemplate.opsForValue().get(key);
+        } catch (DataAccessException e) {
+            log.warn("[Cache] Redis unavailable, reading cart from database: {}", e.getMessage());
+            return null;
+        }
+    }
+
     private void putCartInCache(String key, DtoCart dto) {
         try {
             String json = objectMapper.writeValueAsString(dto);
             redisTemplate.opsForValue().set(key, json, CART_TTL);
-        } catch (JsonProcessingException ignored) {}
+        } catch (JsonProcessingException ignored) {
+        } catch (DataAccessException e) {
+            log.warn("[Cache] Redis unavailable, cart not cached: {}", e.getMessage());
+        }
     }
 
 }

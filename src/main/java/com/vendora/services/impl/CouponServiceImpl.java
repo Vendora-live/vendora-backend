@@ -6,6 +6,7 @@ import com.vendora.dto.request.DtoCreateCouponRequest;
 import com.vendora.dto.response.DtoCart;
 import com.vendora.dto.response.DtoCouponResponse;
 import com.vendora.entities.*;
+import com.vendora.enums.CouponStatus;
 import com.vendora.enums.CouponType;
 import com.vendora.exception.BaseException;
 import com.vendora.exception.ErrorMessage;
@@ -17,6 +18,8 @@ import com.vendora.utils.PagerUtil;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -32,10 +35,12 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class CouponServiceImpl implements ICouponService {
 
     private final CouponRepository couponRepository;
     private final CouponUsageRepository couponUsageRepository;
+    private final CouponReservation couponReservation;
     private final CartRepository cartRepository;
     private final CartMapper cartMapper;
     private final StoreRepository storeRepository;
@@ -140,7 +145,7 @@ public class CouponServiceImpl implements ICouponService {
         if (coupon.getExpiryDate() != null && coupon.getExpiryDate().isBefore(LocalDateTime.now())) {
             throw new BaseException(new ErrorMessage(MessageType.COUPON_EXPIRED, coupon.getCode()));
         }
-        if (coupon.getUsageLimit() != null && coupon.getUsageCount() >= coupon.getUsageLimit()) {
+        if (couponReservation.isFull(coupon)) {
             throw new BaseException(new ErrorMessage(MessageType.COUPON_USAGE_LIMIT_REACHED, coupon.getCode()));
         }
         if (couponUsageRepository.existsByCouponIdAndUserId(coupon.getId(), userId)) {
@@ -174,7 +179,10 @@ public class CouponServiceImpl implements ICouponService {
         try {
             String json = objectMapper.writeValueAsString(dto);
             redisTemplate.opsForValue().set(key, json, CART_TTL);
-        } catch (JsonProcessingException ignored) {}
+        } catch (JsonProcessingException ignored) {
+        } catch (DataAccessException e) {
+            log.warn("[Cache] Redis unavailable, cart not cached: {}", e.getMessage());
+        }
     }
 
     private DtoCouponResponse toDto(Coupon coupon) {
@@ -182,6 +190,7 @@ public class CouponServiceImpl implements ICouponService {
         BeanUtils.copyProperties(coupon, dto);
         dto.setStoreId(coupon.getStore().getId());
         dto.setStoreName(coupon.getStore().getName());
+        dto.setStatus(CouponStatus.of(coupon, LocalDateTime.now()));
         return dto;
     }
 }

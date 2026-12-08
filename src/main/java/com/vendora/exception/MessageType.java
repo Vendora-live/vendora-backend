@@ -123,6 +123,22 @@ public enum MessageType {
     QUESTION_ALREADY_ANSWERED("11002", "This question has already been answered."),
     QUESTION_STORE_MISMATCH("11003", "This question does not belong to your store."),
 
+    // Store Review
+    STORE_REVIEW_NOT_FOUND("13001", "Store review not found!"),
+    STORE_ALREADY_REVIEWED("13002", "You have already reviewed this store."),
+    CAN_NOT_REVIEW_THIS_STORE("13003", "To review a store, you must have received an order from it."),
+
+    // Bulk Import
+    BULK_IMPORT_INVALID_FILE("14001", "Invalid or empty CSV file."),
+    BULK_IMPORT_INVALID_HEADER("14002", "CSV header is invalid. Expected: name,sku,description,unitPrice,stockQuantity,categoryId"),
+
+    // 2FA
+    TWO_FACTOR_INVALID_CODE("15001", "Invalid or expired 2FA code."),
+    TWO_FACTOR_NOT_ENABLED("15002", "2FA is not enabled for this account."),
+    TWO_FACTOR_ALREADY_ENABLED("15003", "2FA is already enabled for this account."),
+    TWO_FACTOR_PENDING_TOKEN_INVALID("15004", "Invalid or expired 2FA session. Please log in again."),
+    TWO_FACTOR_NOT_SETUP("15005", "2FA has not been set up yet. Please set up 2FA first."),
+
     // General
     GENERAL_EXCEPTION("9999", "A general error occur.");
 

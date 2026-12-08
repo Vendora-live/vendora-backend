@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestOrderController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
-import com.vendora.entities.User;
 import com.vendora.enums.OrderStatus;
 import com.vendora.services.IOrderService;
 import com.vendora.utils.RestPageableEntity;
@@ -41,8 +40,10 @@ public class RestOrderControllerImpl extends RestBaseController implements IRest
     @GetMapping("/{orderId}")
     @PreAuthorize("hasAnyRole('ADMIN', 'INDIVIDUAL', 'CORPORATE')")
     @Override
-    public RootEntity<DtoOrder> findOrderById(@PathVariable Long orderId) {
-        return ok(orderService.findOrderById(orderId));
+    public RootEntity<DtoOrder> findOrderById(@PathVariable Long orderId, @AuthenticationPrincipal UserDetails userDetails) {
+        boolean isAdmin = userDetails.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return ok(orderService.findOrderById(orderId, getUserIdByToken(userDetails), isAdmin));
     }
 
     @PutMapping("/{orderId}/cancel")
@@ -74,7 +75,4 @@ public class RestOrderControllerImpl extends RestBaseController implements IRest
         return ok(orderService.findAllOrders(request));
     }
 
-    private Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
-    }
 }

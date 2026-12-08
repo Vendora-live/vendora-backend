@@ -2,6 +2,7 @@ package com.vendora.services.impl;
 
 import com.vendora.dto.request.DtoShipmentRequest;
 import com.vendora.dto.response.DtoShipment;
+import com.vendora.dto.response.DtoShipmentTracking;
 import com.vendora.entities.Order;
 import com.vendora.entities.Shipment;
 import com.vendora.entities.User;
@@ -111,10 +112,10 @@ public class ShipmentServiceImpl implements IShipmentService {
     }
 
     @Override
-    public DtoShipment findByTrackingNumber(String trackingNumber) {
+    public DtoShipmentTracking findByTrackingNumber(String trackingNumber) {
         Shipment shipment = shipmentRepository.findByTrackingNumber(trackingNumber)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.SHIPMENT_NOT_FOUND_FOR_TR_NUM, trackingNumber)));
-        return shipmentMapper.toDto(shipment);
+        return shipmentMapper.toTrackingDto(shipment);
     }
 
     @Override
