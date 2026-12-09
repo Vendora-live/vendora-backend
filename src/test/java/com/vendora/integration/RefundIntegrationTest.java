@@ -73,6 +73,10 @@ class RefundIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("PENDING", response.getBody().path("payload").path("status").asText());
+        String customerName = response.getBody().path("payload").path("customerName").asText();
+        assertFalse(customerName.isBlank());
+        assertFalse(customerName.contains("@"));
+        assertTrue(customerName.contains("***"));
     }
 
     @Test

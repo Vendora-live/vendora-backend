@@ -4,6 +4,7 @@ import com.vendora.dto.response.DtoOrder;
 import com.vendora.dto.response.DtoOrderItem;
 import com.vendora.entities.Order;
 import com.vendora.entities.OrderItem;
+import com.vendora.utils.ReviewerName;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
@@ -44,6 +45,10 @@ public class OrderMapper {
 
         if (order.getAddress() != null) {
             dto.setFullAddress(order.getAddress().getFullAddress());
+        }
+
+        if (order.getUser() != null) {
+            dto.setCustomerName(ReviewerName.fromEmail(order.getUser().getEmail()));
         }
 
         return dto;

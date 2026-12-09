@@ -26,4 +26,5 @@ public class DtoOrder extends BaseDto {
     private List<DtoOrderItem> items;
     private List<DtoOrder> subOrders;
     private String fullAddress;
+    private String customerName;
 }
