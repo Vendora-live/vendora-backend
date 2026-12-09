@@ -12,6 +12,7 @@ public class DtoProductQuestion extends BaseDto {
 
     private Long productId;
     private String productName;
+    private String customerName;
     private String questionText;
     private String answerText;
     private LocalDateTime answeredAt;

@@ -16,6 +16,7 @@ public class DtoRefundResponse extends BaseDto {
     private Long subOrderId;
     private Long masterOrderId;
     private String storeName;
+    private String customerName;
     private String reason;
     private RefundRequestStatus status;
     private String rejectionReason;

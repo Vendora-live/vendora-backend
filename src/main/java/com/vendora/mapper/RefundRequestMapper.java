@@ -2,6 +2,7 @@ package com.vendora.mapper;
 
 import com.vendora.dto.response.DtoRefundResponse;
 import com.vendora.entities.RefundRequest;
+import com.vendora.utils.ReviewerName;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -30,6 +31,10 @@ public class RefundRequestMapper {
 
         if (refundRequest.getSubOrder().getStore() != null) {
             dto.setStoreName(refundRequest.getSubOrder().getStore().getName());
+        }
+
+        if (refundRequest.getUser() != null) {
+            dto.setCustomerName(ReviewerName.fromEmail(refundRequest.getUser().getEmail()));
         }
 
         return dto;

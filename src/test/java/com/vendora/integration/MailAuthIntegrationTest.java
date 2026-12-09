@@ -66,9 +66,9 @@ class MailAuthIntegrationTest {
 
     private static final Pattern LINK = Pattern.compile("verify-email[?]token=([0-9a-fA-F-]{36})");
 
-    /** Mails are sent @Async, so wait until the expected number arrived. */
+    /** Mails are sent @Async, so wait until the expected number arrived (one send can take ~6 s on a cold Windows/Docker run). */
     private void awaitMails(String email, int expected) throws Exception {
-        long deadline = System.currentTimeMillis() + 10_000;
+        long deadline = System.currentTimeMillis() + 30_000;
         while (mailCount(email) < expected && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
         }

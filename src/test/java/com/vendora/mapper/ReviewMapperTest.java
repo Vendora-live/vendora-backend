@@ -22,4 +22,19 @@ class ReviewMapperTest {
 
         assertEquals("F*** D***", new ReviewMapper().toDto(review).getReviewerName());
     }
+
+    @Test
+    void product_name_is_set_from_product() {
+        User user = new User();
+        user.setId(1L);
+        user.setEmail("a@b.com");
+        Product product = new Product();
+        product.setId(2L);
+        product.setName("Blue Mug");
+        Review review = new Review();
+        review.setUser(user);
+        review.setProduct(product);
+
+        assertEquals("Blue Mug", new ReviewMapper().toDto(review).getProductName());
+    }
 }
