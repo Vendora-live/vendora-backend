@@ -4,6 +4,7 @@ import com.vendora.controllers.IRestTwoFactorController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoTwoFactorDisableRequest;
 import com.vendora.dto.request.DtoTwoFactorEnableRequest;
+import com.vendora.dto.response.DtoRecoveryCodesResponse;
 import com.vendora.dto.response.DtoTwoFactorSetupResponse;
 import com.vendora.dto.response.DtoTwoFactorStatusResponse;
 import com.vendora.services.ITwoFactorService;
@@ -28,9 +29,14 @@ public class RestTwoFactorControllerImpl extends RestBaseController implements I
 
     @PostMapping("/enable")
     @Override
-    public RootEntity<Void> enable(@Valid @RequestBody DtoTwoFactorEnableRequest request, Authentication auth) {
-        twoFactorService.enable(auth.getName(), request);
-        return ok();
+    public RootEntity<DtoRecoveryCodesResponse> enable(@Valid @RequestBody DtoTwoFactorEnableRequest request, Authentication auth) {
+        return ok(twoFactorService.enable(auth.getName(), request));
+    }
+
+    @PostMapping("/recovery-codes")
+    @Override
+    public RootEntity<DtoRecoveryCodesResponse> regenerateRecoveryCodes(@Valid @RequestBody DtoTwoFactorEnableRequest request, Authentication auth) {
+        return ok(twoFactorService.regenerateRecoveryCodes(auth.getName(), request));
     }
 
     @PostMapping("/disable")

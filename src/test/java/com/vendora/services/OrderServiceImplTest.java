@@ -88,6 +88,45 @@ class OrderServiceImplTest {
         masterOrder.getSubOrders().add(subOrder2);
     }
 
+    // ── findOrderById access control ────────────────────────────────────────
+
+    private User sellerOfSubOrders() {
+        User seller = new User();
+        seller.setId(50L);
+        store.setOwner(seller);
+        return seller;
+    }
+
+    @Test
+    void sellerOfOneSubOrderCannotViewMasterOrder() {
+        User seller = sellerOfSubOrders();
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+
+        BaseException ex = assertThrows(BaseException.class,
+                () -> orderService.findOrderById(100L, seller.getId(), false));
+
+        assertEquals(MessageType.UNAUTHORIZED, ex.getMessageType());
+    }
+
+    @Test
+    void sellerCanViewOwnSubOrder() {
+        User seller = sellerOfSubOrders();
+        DtoOrder dto = new DtoOrder();
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(subOrder1));
+        when(orderMapper.toDto(subOrder1)).thenReturn(dto);
+
+        assertSame(dto, orderService.findOrderById(1L, seller.getId(), false));
+    }
+
+    @Test
+    void buyerCanViewMasterOrder() {
+        DtoOrder dto = new DtoOrder();
+        when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
+        when(orderMapper.toDto(masterOrder)).thenReturn(dto);
+
+        assertSame(dto, orderService.findOrderById(100L, user.getId(), false));
+    }
+
     // ── updateMasterOrderStatus via updateSubOrderStatus ────────────────────
 
     @Test
@@ -360,15 +399,15 @@ class OrderServiceImplTest {
     }
 
     @Test
-    void findOrderById_corporate_store_owner_can_read_master_order() {
+    void findOrderById_corporate_store_owner_cannot_read_master_order() {
         User buyer = userWithId(50L);
         masterOrder.setUser(buyer);
         when(orderRepository.findById(100L)).thenReturn(Optional.of(masterOrder));
-        DtoOrder dto = new DtoOrder();
-        when(orderMapper.toDto(masterOrder)).thenReturn(dto);
 
-        // store owner is `user` (id 1), who is not the buyer (id 50)
-        assertSame(dto, orderService.findOrderById(100L, user.getId(), false));
+        // store owner is `user` (id 1) of the sub-orders only; master has no store
+        assertThrows(BaseException.class, () ->
+                orderService.findOrderById(100L, user.getId(), false));
+        verify(orderMapper, never()).toDto(any());
     }
 
     @Test

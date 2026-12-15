@@ -1,5 +1,6 @@
 package com.vendora.config;
 
+import com.vendora.exception.MessageType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,6 +11,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -22,6 +24,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final StringRedisTemplate redisTemplate;
 
     private static final String KEY_PREFIX = "rate_limit:auth:";
+    // decoded path, so "/api/auth/verify-tot%70" cannot dodge the rules
+    private static final UrlPathHelper PATH_HELPER = new UrlPathHelper();
 
     @Override
     protected void doFilterInternal(HttpServletRequest request,
@@ -33,7 +37,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        RateLimitRule rule = resolveRule(request.getRequestURI());
+        RateLimitRule rule = resolveRule(PATH_HELPER.getPathWithinApplication(request));
         if (rule == null) {
             filterChain.doFilter(request, response);
             return;
@@ -60,7 +64,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             response.setStatus(429);
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write(
-                    "{\"error\": \"" + rule.message() + "\", \"status\": 429}"
+                    // same shape as GlobalExceptionHandler, so clients can show the message
+                    "{\"status\": 429, \"exception\": {\"message\": \"" + rule.message()
+                            + "\", \"errorKey\": \"" + MessageType.TOO_MANY_ATTEMPTS.name() + "\"}}"
             );
             return;
         }
@@ -73,6 +79,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             case "/api/auth/login" ->
                     new RateLimitRule("login", 10, Duration.ofMinutes(5),
                             "Too many login attempts. Please try again in 5 minutes.");
+            case "/api/auth/mobile/login" ->
+                    new RateLimitRule("mobile-login", 10, Duration.ofMinutes(5),
+                            "Too many login attempts. Please try again in 5 minutes.");
             case "/api/auth/forgot-password" ->
                     new RateLimitRule("forgot-password", 5, Duration.ofMinutes(15),
                             "Too many password reset requests. Please try again in 15 minutes.");
@@ -82,15 +91,34 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             case "/api/auth/register" ->
                     new RateLimitRule("register", 10, Duration.ofHours(1),
                             "Too many registration attempts. Please try again in 1 hour.");
+            // 6-digit codes: 5 tries per 5 minutes and IP, otherwise brute-forceable
+            case "/api/auth/verify-totp" -> twoFactorRule("verify-totp");
+            case "/api/auth/mobile/verify-totp" -> twoFactorRule("mobile-verify-totp");
+            case "/api/users/2fa/disable" -> twoFactorRule("2fa-disable");
+            case "/api/users/2fa/recovery-codes" -> twoFactorRule("2fa-recovery-codes");
+            case "/api/auth/mobile/google" ->
+                    new RateLimitRule("mobile-google", 10, Duration.ofMinutes(5),
+                            "Too many sign-in attempts. Please try again in 5 minutes.");
+            case "/api/auth/mobile/web-handoff" ->
+                    new RateLimitRule("mobile-web-handoff", 10, Duration.ofMinutes(5),
+                            "Too many requests. Please try again in 5 minutes.");
+            case "/api/auth/web-handoff" ->
+                    new RateLimitRule("web-handoff", 10, Duration.ofMinutes(5),
+                            "Too many requests. Please try again in 5 minutes.");
             default -> null;
         };
     }
 
-    // nginx arkasında çalıştığı için X-Forwarded-For'a önce bak
+    private RateLimitRule twoFactorRule(String endpoint) {
+        return new RateLimitRule(endpoint, 5, Duration.ofMinutes(5),
+                "Too many attempts. Please try again in 5 minutes.");
+    }
+
+    // nginx overwrites X-Real-IP with $remote_addr; X-Forwarded-For is client-controlled and never parsed.
     private String extractIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
         }
         return request.getRemoteAddr();
     }

@@ -1,12 +1,13 @@
 # vendora-backend — Guide
 
-Spring Boot 3.5, Java 21, PostgreSQL 16 (JPA `ddl-auto=update`), Redis 7, Stripe, Spring Security + JWT + OAuth2 (Google, GitHub), TOTP 2FA, Resend email, Springdoc (`/swagger-ui.html`).
+Spring Boot 3.5, Java 21, PostgreSQL 16 (Flyway, JPA `ddl-auto=validate`), Redis 7, Stripe, Spring Security + JWT + OAuth2 (Google, GitHub), TOTP 2FA, Resend email, Springdoc (`/swagger-ui.html`).
 Workspace rules (TDD, git, Karpathy principles): `../CLAUDE.md`. Roadmap: `../PLAN.md`.
 
 ## Commands
 - Unit tests: `./mvnw test -Dspring.profiles.active=test`
 - Integration tests (Testcontainers, needs Docker running): `./mvnw test -Dtest="**/*IntegrationTest"`
 - Run locally: `./mvnw spring-boot:run` (env vars below must be set)
+- `vendora-backend/.env` is loaded by spring-dotenv and wins over the root `.env`; stale values there override it silently.
 - IDE/local with profile `dev` only (`SPRING_PROFILES_ACTIVE=dev`): `application-dev.properties` imports `../.env` and defaults `DB_URL` to `localhost:5432/vendora_db`; mail goes to Mailpit.
 
 ## Package layout (`com.vendora`)
@@ -46,7 +47,7 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe 
 ## Auth
 - Web: JWT access (15 min) + refresh (7 days) as HttpOnly cookies, domain `COOKIE_DOMAIN`. OAuth2 redirect `${APP_BACKEND_URL}/login/oauth2/code/{provider}`.
 - Mobile: `/api/auth/mobile/{login,refresh,logout,verify-totp}`, tokens in the body. `JwtAuthFilter` reads `Authorization: Bearer` first, then the cookie.
-- 2FA: login returns `requiresTwoFactor` + `twoFactorPendingToken`; setup under `/api/users/2fa`. Gap: OAuth logins skip 2FA.
+- 2FA: login returns `requiresTwoFactor` + `twoFactorPendingToken`; setup under `/api/users/2fa`. 10 BCrypt-hashed recovery codes (`RecoveryCodeService`, `xxxx-xxxx`, one use) work as `code` in `verify-totp` and `2fa/disable`. Web OAuth with 2FA sets only the `pending_2fa` cookie (path `/api/auth`) and redirects to `/oauth2/callback?twoFactor=required`; web `verify-totp` falls back to that cookie. 2FA endpoints are rate limited 5 per 5 min per IP (`AuthRateLimitFilter`).
 - Mail: `EmailSender` = `ResendEmailSender` by default (`!dev`), `SmtpEmailSender` under profile `dev` (Mailpit, UI :8025). Register on an inactive LOCAL email only re-sends verification (never overwrites); reset-password activates it; `POST /api/auth/resend-verification` always answers 200.
 
 ## Payments (Stripe)
@@ -60,7 +61,8 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 `DB_URL, DB_USERNAME, DB_PASS, JWT_SECRET, MAIL_*, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET_KEY, GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, AI_AGENT_URL, APP_CORS_ALLOWED_ORIGINS, APP_FRONTEND_URL, APP_BACKEND_URL, COOKIE_DOMAIN, REDIS_HOST, REDIS_PORT, REDIS_PASSWORD`
 
 ## Gotchas
-- `GlobalExceptionHandler` maps every `BaseException` to 400 (planned: ProblemDetail with proper codes).
+- The HTTP status of a `BaseException` comes from its `MessageType` constant (default 400; refresh-token errors 401, `TOO_MANY_ATTEMPTS` 429). Moving the rest to 403/404/409 is Phase 5: mobile reads `errorKey`/message only on 400, so change the clients first. Never use 401 for anything but a dead session (clients refresh on 401).
+- `AuthServiceImpl.refresh` must not roll back on `BaseException` (reuse detection revokes, then throws). Reuse within 30 s of rotation is treated as a double refresh, not theft.
 - Error bodies carry `exception.errorKey` = the `MessageType` enum name (`VALIDATION_ERROR` for bean validation); clients map on it, not on the duplicated numeric codes. `handler.Exception` shadows `java.lang.Exception` in that package.
 - No `JOIN FETCH` / `@EntityGraph` yet — watch for N+1 on order and product lists.
 - Test properties under `src/test/resources` hold dummy values only; keep it that way.
@@ -69,10 +71,11 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - Lost webhooks: `PaymentReconciler` asks Stripe for PENDING payments (on "Pay" again + a 5-min sweep over 2 min–24 h old ones) and marks them paid via `updatePaymentStatus` in a REQUIRES_NEW transaction, so the PAYMENT_ALREADY_COMPLETED thrown right after does not roll it back. Sweep is pushed out in test properties (`app.payments.reconcile-initial-delay-ms`).
 - Coupons go through `CouponReservation`: order placed → `CouponUsage` RESERVED (counts toward the limit, not `usageCount`), paid → USED + `usageCount`+1, cancelled/expired → row deleted. Limit checks = `usageCount` + RESERVED, on apply and again at order creation.
 - `UnpaidOrderExpiry` cancels master orders PENDING > 30 min (`app.orders.unpaid-timeout-minutes`), but first `PaymentReconciler.closeIfUnpaid` asks Stripe: charged → marked PAID, open intent/checkout → cancelled/expired so a cancelled order can't be paid. Sweep pushed out in test properties. The buyer's own `cancelOrder` does the same check first and answers ORDER_CANNOT_BE_CANCELLED when Stripe has the money (or can't be reached).
+- Schema changes = new `src/main/resources/db/migration/V<n>__*.sql`, never `ddl-auto=update`; Hibernate is `validate`, so entity and migration must match. Existing DBs are baselined at V1 (`baseline-on-migrate`).
 - Column defaults: use `@ColumnDefault`, never a `columnDefinition` with `default ...` — `ddl-auto=update` re-issues the definition as an invalid `ALTER COLUMN ... SET DATA TYPE` on every start.
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
 - Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
-- `User` has no name fields: public reviewer names come from `utils/ReviewerName.fromEmail` (`F*** D***`), never the raw email. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
+- `User.firstName/lastName` (nullable, 50): public names come from `utils/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
 - `@Async` methods (mails) get plain values only (`mail/OrderMailItem`), never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
 - CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
 

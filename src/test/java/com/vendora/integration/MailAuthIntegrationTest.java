@@ -106,7 +106,7 @@ class MailAuthIntegrationTest {
     void register_mail_token_verify_then_mobile_login_works() throws Exception {
         String email = BaseIntegrationTest.uid() + "@test.com";
         restTemplate.postForEntity("/api/auth/register",
-                new DtoRegisterRequest(email, "password123", 0, null, null, null), String.class);
+                new DtoRegisterRequest(email, "Ali", "Veli", "password123", 0, null, null, null), String.class);
 
         String token = latestToken(email, 1);
         ResponseEntity<String> verify = restTemplate.getForEntity("/api/auth/verify-email?token=" + token, String.class);
@@ -119,9 +119,9 @@ class MailAuthIntegrationTest {
     void re_register_inactive_sends_second_mail_and_keeps_original_password() throws Exception {
         String email = BaseIntegrationTest.uid() + "@test.com";
         restTemplate.postForEntity("/api/auth/register",
-                new DtoRegisterRequest(email, "originalPass1", 0, null, null, null), String.class);
+                new DtoRegisterRequest(email, "Ali", "Veli", "originalPass1", 0, null, null, null), String.class);
         ResponseEntity<String> second = restTemplate.postForEntity("/api/auth/register",
-                new DtoRegisterRequest(email, "attackerPass1", 0, null, null, null), String.class);
+                new DtoRegisterRequest(email, "Ali", "Veli", "attackerPass1", 0, null, null, null), String.class);
 
         assertEquals(HttpStatus.OK, second.getStatusCode());
         awaitMails(email, 2);
@@ -147,7 +147,7 @@ class MailAuthIntegrationTest {
     void resend_verification_returns_same_200_for_unknown_and_sends_mail_for_inactive() throws Exception {
         String email = BaseIntegrationTest.uid() + "@test.com";
         restTemplate.postForEntity("/api/auth/register",
-                new DtoRegisterRequest(email, "password123", 0, null, null, null), String.class);
+                new DtoRegisterRequest(email, "Ali", "Veli", "password123", 0, null, null, null), String.class);
 
         ResponseEntity<String> known = restTemplate.postForEntity("/api/auth/resend-verification",
                 java.util.Map.of("email", email), String.class);

@@ -1,6 +1,7 @@
 package com.vendora.handler;
 
 import com.vendora.exception.BaseException;
+import com.vendora.exception.MessageType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -23,8 +24,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(value = {BaseException.class})
     public ResponseEntity<ApiError<?>> handleBaseException(BaseException ex, WebRequest request) {
-        return ResponseEntity.badRequest().body(createApiError(ex.getMessage(), request, HttpStatus.BAD_REQUEST,
-                ex.getMessageType() != null ? ex.getMessageType().name() : null));
+        MessageType type = ex.getMessageType();
+        return ResponseEntity.status(type.getStatus())
+                .body(createApiError(ex.getMessage(), request, type.getStatus(), type.name()));
     }
 
     @ExceptionHandler(value = {MethodArgumentNotValidException.class})

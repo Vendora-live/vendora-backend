@@ -1,17 +1,18 @@
 package com.vendora.exception;
 
 import lombok.Getter;
+import org.springframework.http.HttpStatus;
 
 @Getter
 public enum MessageType {
 
     // Auth
-    REFRESH_TOKEN_IS_EXPIRED("1009", "Refresh token is expired or revoked, please login the system again."),
-    REFRESH_TOKEN_REUSE_DETECTED("1099", "Security alert: suspicious activity detected. All sessions have been terminated. Please login again."),
+    REFRESH_TOKEN_IS_EXPIRED("1009", "Refresh token is expired or revoked, please login the system again.", HttpStatus.UNAUTHORIZED),
+    REFRESH_TOKEN_REUSE_DETECTED("1099", "Security alert: suspicious activity detected. All sessions have been terminated. Please login again.", HttpStatus.UNAUTHORIZED),
     USER_NOT_FOUND("1001", "With this ID user not found"),
     USER_NOT_FOUND_BY_EMAIL("1002", "With this email user not found"),
     EMAIL_ALREADY_EXISTS("1008", "This email already registered in the system."),
-    REFRESH_TOKEN_NOT_FOUND("1003", "Refresh token not found."),
+    REFRESH_TOKEN_NOT_FOUND("1003", "Refresh token not found.", HttpStatus.UNAUTHORIZED),
     INVALID_EMAIL_OR_PASSWORD("1004", "Password or Email is incorrect. Please check the authentication information."),
     ACCOUNT_IS_NOT_VERIFIED("1005", "Your account is not verified yet please verify your account before login."),
     SAME_PASSWORD("1006", "Your new password must not be the same as the old password."),
@@ -138,6 +139,11 @@ public enum MessageType {
     TWO_FACTOR_ALREADY_ENABLED("15003", "2FA is already enabled for this account."),
     TWO_FACTOR_PENDING_TOKEN_INVALID("15004", "Invalid or expired 2FA session. Please log in again."),
     TWO_FACTOR_NOT_SETUP("15005", "2FA has not been set up yet. Please set up 2FA first."),
+    TOO_MANY_ATTEMPTS("15006", "Too many failed attempts. Please try again in 5 minutes.", HttpStatus.TOO_MANY_REQUESTS),
+
+    // Google sign-in / web handoff
+    GOOGLE_TOKEN_INVALID("16001", "Invalid Google sign-in token."),
+    HANDOFF_CODE_INVALID("16002", "This link is invalid or has expired. Please sign in again."),
 
     // General
     GENERAL_EXCEPTION("9999", "A general error occur.");
@@ -146,8 +152,16 @@ public enum MessageType {
 
     final String message;
 
+    /** HTTP status sent to clients; 400 unless the constant says otherwise. */
+    final HttpStatus status;
+
     MessageType(String code, String message) {
+        this(code, message, HttpStatus.BAD_REQUEST);
+    }
+
+    MessageType(String code, String message, HttpStatus status) {
         this.code = code;
         this.message = message;
+        this.status = status;
     }
 }

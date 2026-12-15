@@ -13,8 +13,7 @@ public class StoreReviewMapper {
         DtoStoreReview dto = new DtoStoreReview();
         BeanUtils.copyProperties(review, dto);
         dto.setStoreId(review.getStore().getId());
-        dto.setUserId(review.getUser().getId());
-        dto.setReviewerName(ReviewerName.fromEmail(review.getUser().getEmail()));
+        dto.setReviewerName(ReviewerName.of(review.getUser()));
         double avg = (review.getDeliveryRating() + review.getCommunicationRating() + review.getPackagingRating()) / 3.0;
         dto.setAverageRating(Math.round(avg * 10.0) / 10.0);
         return dto;

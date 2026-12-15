@@ -7,4 +7,5 @@ import lombok.Data;
 @AllArgsConstructor
 public class DtoTwoFactorStatusResponse {
     private boolean enabled;
+    private int recoveryCodesLeft;
 }

@@ -34,7 +34,7 @@ public class RefundRequestMapper {
         }
 
         if (refundRequest.getUser() != null) {
-            dto.setCustomerName(ReviewerName.fromEmail(refundRequest.getUser().getEmail()));
+            dto.setCustomerName(ReviewerName.of(refundRequest.getUser()));
         }
 
         return dto;

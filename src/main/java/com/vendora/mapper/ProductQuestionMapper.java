@@ -15,7 +15,7 @@ public class ProductQuestionMapper {
         dto.setProductId(q.getProduct().getId());
         dto.setProductName(q.getProduct().getName());
         if (q.getAskedBy() != null) {
-            dto.setCustomerName(ReviewerName.fromEmail(q.getAskedBy().getEmail()));
+            dto.setCustomerName(ReviewerName.of(q.getAskedBy()));
         }
         dto.setAnswered(q.getAnswerText() != null);
         return dto;

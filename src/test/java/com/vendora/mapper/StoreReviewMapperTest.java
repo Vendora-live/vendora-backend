@@ -36,4 +36,11 @@ class StoreReviewMapperTest {
     void invalid_email_gives_fully_masked_name() {
         assertEquals("***", mapWithEmail(null).getReviewerName());
     }
+
+    @Test
+    void json_has_no_user_id() {
+        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .findAndRegisterModules().valueToTree(mapWithEmail("a@b.com"));
+        assertFalse(json.has("userId"));
+    }
 }

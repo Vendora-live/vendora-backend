@@ -147,11 +147,7 @@ public class OrderServiceImpl implements IOrderService {
         if (order.getUser().getId().equals(callerId)) {
             return true;
         }
-        if (isStoreOwnedBy(order.getStore(), callerId)) {
-            return true;
-        }
-        return order.getSubOrders() != null && order.getSubOrders().stream()
-                .anyMatch(sub -> isStoreOwnedBy(sub.getStore(), callerId));
+        return isStoreOwnedBy(order.getStore(), callerId);
     }
 
     private boolean isStoreOwnedBy(Store store, Long userId) {
