@@ -29,6 +29,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
+        // The mobile handoff creator is the one /api/auth endpoint that needs the caller's Bearer identity.
+        if ("/api/auth/mobile/web-handoff".equals(path)) {
+            return false;
+        }
         return path.startsWith("/api/auth/")
                 || path.startsWith("/oauth2/")
                 || path.startsWith("/login/oauth2/");

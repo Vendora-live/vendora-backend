@@ -12,6 +12,8 @@ public interface IAuthService {
 
     DtoAuthResponse login(DtoLoginRequest request);
 
+    DtoAuthResponse loginWithGoogle(String idToken);
+
     void register(DtoRegisterRequest request);
 
     DtoAuthResponse refresh(String request);

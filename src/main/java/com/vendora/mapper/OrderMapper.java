@@ -48,7 +48,7 @@ public class OrderMapper {
         }
 
         if (order.getUser() != null) {
-            dto.setCustomerName(ReviewerName.fromEmail(order.getUser().getEmail()));
+            dto.setCustomerName(ReviewerName.of(order.getUser()));
         }
 
         return dto;

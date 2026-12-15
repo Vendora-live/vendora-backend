@@ -16,7 +16,7 @@ public interface IRestAuthController {
 
     RootEntity<DtoAuthResponse> login(DtoLoginRequest request, HttpServletResponse response);
 
-    RootEntity<Void> verifyTotp(DtoVerifyTotpRequest request, HttpServletResponse response);
+    RootEntity<Void> verifyTotp(DtoVerifyTotpRequest request, String pendingCookie, HttpServletResponse response);
 
     RootEntity<Void> refresh(String refreshTokenValue, HttpServletResponse response);
 

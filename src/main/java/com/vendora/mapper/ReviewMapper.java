@@ -14,8 +14,7 @@ public class ReviewMapper {
         BeanUtils.copyProperties(review, dto);
         dto.setProductId(review.getProduct().getId());
         dto.setProductName(review.getProduct().getName());
-        dto.setUserId(review.getUser().getId());
-        dto.setReviewerName(ReviewerName.fromEmail(review.getUser().getEmail()));
+        dto.setReviewerName(ReviewerName.of(review.getUser()));
         return dto;
     }
 }

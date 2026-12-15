@@ -19,7 +19,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
 
     @Test
     void register_returns_200_and_triggers_verification_email() {
-        DtoRegisterRequest req = new DtoRegisterRequest(uid() + "@test.com", "password123", 25, "Istanbul", "Marmara", "Turkey");
+        DtoRegisterRequest req = new DtoRegisterRequest(uid() + "@test.com", "Ali", "Veli", "password123", 25, "Istanbul", "Marmara", "Turkey");
 
         ResponseEntity<String> response = restTemplate.postForEntity("/api/auth/register", req, String.class);
 
@@ -30,7 +30,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
     @Test
     void register_with_duplicate_email_returns_error() {
         String email = uid() + "@test.com";
-        DtoRegisterRequest req = new DtoRegisterRequest(email, "password123", 0, null, null, null);
+        DtoRegisterRequest req = new DtoRegisterRequest(email, "Ali", "Veli", "password123", 0, null, null, null);
 
         restTemplate.postForEntity("/api/auth/register", req, String.class);
         // an unverified LOCAL account only gets a fresh mail (D5); a verified one is rejected
@@ -40,6 +40,39 @@ class AuthIntegrationTest extends BaseIntegrationTest {
         ResponseEntity<String> second = restTemplate.postForEntity("/api/auth/register", req, String.class);
 
         assertNotEquals(HttpStatus.OK, second.getStatusCode());
+    }
+
+    @Test
+    void register_without_first_name_returns_400_validation_error() {
+        DtoRegisterRequest req = new DtoRegisterRequest(uid() + "@test.com", null, "Veli", "password123", 0, null, null, null);
+
+        ResponseEntity<com.fasterxml.jackson.databind.JsonNode> response =
+                restTemplate.postForEntity("/api/auth/register", req, com.fasterxml.jackson.databind.JsonNode.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertTrue(response.getBody().path("exception").path("message").path("firstName").size() > 0);
+    }
+
+    @Test
+    void register_with_too_long_last_name_returns_400() {
+        DtoRegisterRequest req = new DtoRegisterRequest(uid() + "@test.com", "Ali", "x".repeat(51), "password123", 0, null, null, null);
+
+        ResponseEntity<String> response = restTemplate.postForEntity("/api/auth/register", req, String.class);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
+    @Test
+    void register_persists_trimmed_names_in_database() {
+        String email = uid() + "@test.com";
+        DtoRegisterRequest req = new DtoRegisterRequest(email, "  Furkan ", " Demirci ", "password123", 0, null, null, null);
+
+        ResponseEntity<String> response = restTemplate.postForEntity("/api/auth/register", req, String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        User saved = userRepository.findByEmail(email).orElseThrow();
+        assertEquals("Furkan", saved.getFirstName());
+        assertEquals("Demirci", saved.getLastName());
     }
 
     // ── error page ────────────────────────────────────────────────────────────

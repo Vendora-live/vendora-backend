@@ -7,6 +7,8 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DtoCustomerProfile extends BaseDto {
+    private String firstName;
+    private String lastName;
     private Integer age;
     private String city;
     private String state;

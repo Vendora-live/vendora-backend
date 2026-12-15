@@ -1,11 +1,13 @@
 package com.vendora.utils;
 
+import com.vendora.entities.User;
+
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
 /**
- * Public display name for a reviewer. Users have no name fields, so it is derived from the
+ * Public display name for a reviewer: "Furkan D." when the user has names, else derived from the
  * email's local part: "furkan.demirci@gmail.com" -> "F*** D***". The domain never leaks.
  */
 public final class ReviewerName {
@@ -13,6 +15,25 @@ public final class ReviewerName {
     private static final String MASK = "***";
 
     private ReviewerName() {
+    }
+
+    /** "Furkan D." when both names are set, otherwise the e-mail mask. */
+    public static String of(User user) {
+        if (user == null) return MASK;
+        String first = user.getFirstName() == null ? "" : user.getFirstName().trim();
+        String last = user.getLastName() == null ? "" : user.getLastName().trim();
+        if (first.isEmpty() || last.isEmpty()) return fromEmail(user.getEmail());
+        return first + " " + initial(last, locale(user)) + ".";
+    }
+
+    /** First code point (surrogate pairs stay whole), uppercased with the user's language ("i" -> "İ" for tr). */
+    private static String initial(String name, Locale locale) {
+        return new String(Character.toChars(name.codePointAt(0))).toUpperCase(locale);
+    }
+
+    private static Locale locale(User user) {
+        String lang = user.getPreferredLanguage();
+        return Locale.forLanguageTag(lang == null || lang.isBlank() ? "tr" : lang.trim());
     }
 
     public static String fromEmail(String email) {

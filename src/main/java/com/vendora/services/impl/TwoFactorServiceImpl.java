@@ -2,6 +2,7 @@ package com.vendora.services.impl;
 
 import com.vendora.dto.request.DtoTwoFactorDisableRequest;
 import com.vendora.dto.request.DtoTwoFactorEnableRequest;
+import com.vendora.dto.response.DtoRecoveryCodesResponse;
 import com.vendora.dto.response.DtoTwoFactorSetupResponse;
 import com.vendora.dto.response.DtoTwoFactorStatusResponse;
 import com.vendora.entities.User;
@@ -18,7 +19,6 @@ import dev.samstevens.totp.secret.SecretGenerator;
 import dev.samstevens.totp.util.Utils;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -27,10 +27,11 @@ import org.springframework.stereotype.Service;
 public class TwoFactorServiceImpl implements ITwoFactorService {
 
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
     private final SecretGenerator secretGenerator;
     private final QrGenerator qrGenerator;
     private final CodeVerifier codeVerifier;
+    private final RecoveryCodeService recoveryCodeService;
+    private final TwoFactorAttemptLimiter attemptLimiter;
 
     @Override
     public DtoTwoFactorSetupResponse setup(String userEmail) {
@@ -61,7 +62,7 @@ public class TwoFactorServiceImpl implements ITwoFactorService {
     }
 
     @Override
-    public void enable(String userEmail, DtoTwoFactorEnableRequest request) {
+    public DtoRecoveryCodesResponse enable(String userEmail, DtoTwoFactorEnableRequest request) {
         User user = findUser(userEmail);
         if (user.isTwoFactorEnabled()) {
             throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_ALREADY_ENABLED, null));
@@ -74,6 +75,22 @@ public class TwoFactorServiceImpl implements ITwoFactorService {
         }
         user.setTwoFactorEnabled(true);
         userRepository.save(user);
+        return new DtoRecoveryCodesResponse(recoveryCodeService.regenerate(user));
+    }
+
+    @Override
+    public DtoRecoveryCodesResponse regenerateRecoveryCodes(String userEmail, DtoTwoFactorEnableRequest request) {
+        User user = findUser(userEmail);
+        if (!user.isTwoFactorEnabled() || user.getTotpSecret() == null) {
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_NOT_ENABLED, null));
+        }
+        attemptLimiter.assertNotLocked(user.getEmail());
+        if (!codeVerifier.isValidCode(user.getTotpSecret(), request.getCode())) {
+            attemptLimiter.recordFailure(user.getEmail());
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_INVALID_CODE, null));
+        }
+        attemptLimiter.reset(user.getEmail());
+        return new DtoRecoveryCodesResponse(recoveryCodeService.regenerate(user));
     }
 
     @Override
@@ -82,23 +99,47 @@ public class TwoFactorServiceImpl implements ITwoFactorService {
         if (!user.isTwoFactorEnabled()) {
             throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_NOT_ENABLED, null));
         }
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            throw new BaseException(new ErrorMessage(MessageType.INVALID_EMAIL_OR_PASSWORD, null));
+        if (!verifyCodeOrRecovery(user, request.getCode())) {
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_INVALID_CODE, null));
         }
         user.setTwoFactorEnabled(false);
         user.setTotpSecret(null);
         userRepository.save(user);
+        recoveryCodeService.deleteAll(user);
     }
 
     @Override
     public DtoTwoFactorStatusResponse getStatus(String userEmail) {
         User user = findUser(userEmail);
-        return new DtoTwoFactorStatusResponse(user.isTwoFactorEnabled());
+        return new DtoTwoFactorStatusResponse(user.isTwoFactorEnabled(), recoveryCodeService.remaining(user));
     }
 
     @Override
     public boolean verifyCode(String secret, String code) {
         return codeVerifier.isValidCode(secret, code);
+    }
+
+    @Override
+    public boolean verifyCodeOrRecovery(User user, String code) {
+        attemptLimiter.assertNotLocked(user.getEmail());
+        boolean valid = checkCodeOrRecovery(user, code);
+        if (valid) {
+            attemptLimiter.reset(user.getEmail());
+        } else {
+            attemptLimiter.recordFailure(user.getEmail());
+        }
+        return valid;
+    }
+
+    private boolean checkCodeOrRecovery(User user, String code) {
+        if (code == null) {
+            return false;
+        }
+        String trimmed = code.trim();
+        if (trimmed.matches("\\d{6}")) {
+            return user.getTotpSecret() != null && codeVerifier.isValidCode(user.getTotpSecret(), trimmed);
+        }
+        return recoveryCodeService.consume(user, trimmed);
     }
 
     private User findUser(String email) {

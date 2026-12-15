@@ -11,6 +11,7 @@ import com.vendora.exception.BaseException;
 import com.vendora.exception.MessageType;
 import com.vendora.repositories.CartRepository;
 import com.vendora.repositories.CustomerProfileRepository;
+import com.vendora.repositories.RefreshTokenRepository;
 import com.vendora.repositories.UserRepository;
 import com.vendora.services.impl.AuthServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ import static org.mockito.Mockito.*;
 class AuthServiceImplTest {
 
     @Mock UserRepository userRepository;
+    @Mock RefreshTokenRepository refreshTokenRepository;
     @Mock IVerificationTokenService verificationTokenService;
     @Mock PasswordEncoder passwordEncoder;
     @Mock IEmailService emailService;
@@ -61,7 +63,7 @@ class AuthServiceImplTest {
     }
 
     private DtoRegisterRequest registerRequest() {
-        return new DtoRegisterRequest(EMAIL, "attackerPass1", 0, null, null, null);
+        return new DtoRegisterRequest(EMAIL, "Ali", "Veli", "attackerPass1", 0, null, null, null);
     }
 
     // ── re-register (D5) ──────────────────────────────────────────────────────
@@ -81,6 +83,23 @@ class AuthServiceImplTest {
         verify(customerProfileRepository, never()).save(any());
         verify(cartRepository, never()).save(any());
         verify(emailService).sendVerificationEmail(EMAIL, "tok-1", "en");
+    }
+
+    @Test
+    void register_stores_trimmed_first_and_last_name() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("HASH");
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
+        when(verificationTokenService.createToken(any(), eq(TokenType.EMAIL_VERIFICATION), anyInt()))
+                .thenReturn(token(user(false, AuthProvider.LOCAL), "tok-2"));
+        DtoRegisterRequest request = new DtoRegisterRequest(EMAIL, "  Furkan ", " Demirci  ", "pass1234", 0, null, null, null);
+
+        authService.register(request);
+
+        org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(saved.capture());
+        assertEquals("Furkan", saved.getValue().getFirstName());
+        assertEquals("Demirci", saved.getValue().getLastName());
     }
 
     @Test

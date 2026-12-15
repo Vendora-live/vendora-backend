@@ -40,6 +40,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void too_many_attempts_maps_to_429_with_error_key() {
+        BaseException ex = new BaseException(new ErrorMessage(MessageType.TOO_MANY_ATTEMPTS, null));
+
+        ResponseEntity<ApiError<?>> response = handler.handleBaseException(ex, request);
+
+        assertEquals(429, response.getStatusCode().value());
+        assertEquals(429, response.getBody().getStatus());
+        assertEquals("TOO_MANY_ATTEMPTS", response.getBody().getException().getErrorKey());
+    }
+
+    @Test
     void base_exception_with_static_detail_keeps_prepared_message() {
         BaseException ex = new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, "42"));
 

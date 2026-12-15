@@ -47,14 +47,36 @@ public class CustomerProfileServiceImpl implements ICustomerProfileService {
             profile.setCreatedAt(LocalDateTime.now());
         }
 
-        profile.setAge(request.getAge());
-        profile.setCity(request.getCity());
-        profile.setState(request.getState());
-        profile.setCountry(request.getCountry());
+        // null = leave unchanged; blank = clear
+        if (request.getFirstName() != null) {
+            user.setFirstName(blankToNull(request.getFirstName()));
+        }
+        if (request.getLastName() != null) {
+            user.setLastName(blankToNull(request.getLastName()));
+        }
+        userRepository.save(user);
+
+        if (request.getAge() != null) {
+            profile.setAge(request.getAge());
+        }
+        if (request.getCity() != null) {
+            profile.setCity(blankToNull(request.getCity()));
+        }
+        if (request.getState() != null) {
+            profile.setState(blankToNull(request.getState()));
+        }
+        if (request.getCountry() != null) {
+            profile.setCountry(blankToNull(request.getCountry()));
+        }
         profile.setUpdatedAt(LocalDateTime.now());
 
         CustomerProfile savedProfile = profileRepository.save(profile);
         return customerProfileMapper.toDto(savedProfile);
+    }
+
+    private static String blankToNull(String value) {
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     @Override

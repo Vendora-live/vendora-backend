@@ -25,6 +25,12 @@ public class User extends BaseEntity implements UserDetails {
     @Column(unique = true, nullable = false)
     private String email;
 
+    @Column(length = 50)
+    private String firstName;
+
+    @Column(length = 50)
+    private String lastName;
+
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)

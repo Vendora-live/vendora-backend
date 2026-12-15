@@ -1,6 +1,7 @@
 package com.vendora.controllers.impl;
 
 import com.vendora.controllers.RestBaseController;
+import com.vendora.dto.request.DtoGoogleLoginRequest;
 import com.vendora.dto.request.DtoLoginRequest;
 import com.vendora.dto.request.DtoMobileLogoutRequest;
 import com.vendora.dto.request.DtoMobileRefreshRequest;
@@ -43,6 +44,12 @@ public class RestMobileAuthControllerImpl extends RestBaseController {
     @PostMapping("/verify-totp")
     public RootEntity<DtoAuthResponse> verifyTotp(@Valid @RequestBody DtoVerifyTotpRequest request) {
         DtoAuthResponse auth = authService.verifyTotp(request);
+        return ok(auth);
+    }
+
+    @PostMapping("/google")
+    public RootEntity<DtoAuthResponse> google(@Valid @RequestBody DtoGoogleLoginRequest request) {
+        DtoAuthResponse auth = authService.loginWithGoogle(request.getIdToken());
         return ok(auth);
     }
 }

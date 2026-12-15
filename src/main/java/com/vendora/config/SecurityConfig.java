@@ -46,7 +46,8 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
 
-                        // auth
+                        // auth (the mobile handoff creator needs a signed-in session; it must stay above the permitAll)
+                        .requestMatchers("/api/auth/mobile/web-handoff").authenticated()
                         .requestMatchers("/api/auth/**").permitAll()
                         // Spring forwards unhandled exceptions here; if it needs auth, every 500 turns into an empty 401.
                         .requestMatchers("/error").permitAll()

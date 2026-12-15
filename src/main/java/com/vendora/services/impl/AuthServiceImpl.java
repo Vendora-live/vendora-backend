@@ -20,6 +20,7 @@ import com.vendora.repositories.CustomerProfileRepository;
 import com.vendora.repositories.RefreshTokenRepository;
 import com.vendora.repositories.UserRepository;
 import com.vendora.security.JwtService;
+import com.vendora.security.OAuthUserProvisioner;
 import com.vendora.services.IAuthService;
 import com.vendora.services.IEmailService;
 import com.vendora.services.ITwoFactorService;
@@ -36,6 +37,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 @Service
@@ -43,6 +45,8 @@ import java.time.LocalDateTime;
 @Transactional
 @Slf4j
 public class AuthServiceImpl implements IAuthService {
+
+    private static final Duration REUSE_GRACE = Duration.ofSeconds(30);
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -54,6 +58,8 @@ public class AuthServiceImpl implements IAuthService {
     private final CartRepository cartRepository;
     private final CustomerProfileRepository customerProfileRepository;
     private final ITwoFactorService twoFactorService;
+    private final GoogleIdTokenService googleIdTokenService;
+    private final OAuthUserProvisioner oAuthUserProvisioner;
 
     @Override
     public DtoAuthResponse login(DtoLoginRequest request) {
@@ -78,6 +84,23 @@ public class AuthServiceImpl implements IAuthService {
     }
 
     @Override
+    public DtoAuthResponse loginWithGoogle(String idToken) {
+        GoogleIdTokenService.GoogleIdentity identity = googleIdTokenService.verify(idToken);
+        User user = oAuthUserProvisioner.findOrCreate(identity.email(), AuthProvider.GOOGLE,
+                identity.givenName(), identity.familyName());
+
+        // same gate as password login (DisabledException -> ACCOUNT_IS_NOT_VERIFIED)
+        if (!user.isEnabled()) {
+            throw new BaseException(new ErrorMessage(MessageType.ACCOUNT_IS_NOT_VERIFIED, null));
+        }
+
+        if (user.isTwoFactorEnabled()) {
+            return DtoAuthResponse.pending2fa(jwtService.generatePending2faToken(user));
+        }
+        return buildFullAuthResponse(user);
+    }
+
+    @Override
     public void register(DtoRegisterRequest request) {
         User existing = userRepository.findByEmail(request.getEmail()).orElse(null);
         if (existing != null) {
@@ -91,6 +114,8 @@ public class AuthServiceImpl implements IAuthService {
 
         User user = new User();
         user.setEmail(request.getEmail());
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         user.setRoleType(RoleType.INDIVIDUAL); // default
         user.setProvider(AuthProvider.LOCAL);
@@ -142,14 +167,16 @@ public class AuthServiceImpl implements IAuthService {
         emailService.sendVerificationEmail(user.getEmail(), verificationToken.getToken(), user.getPreferredLanguage());
     }
 
+    /** No rollback on BaseException: the reuse branch revokes every session and then throws. */
     @Override
+    @Transactional(dontRollbackOn = BaseException.class)
     public DtoAuthResponse refresh(String refreshTokenValue) {
         RefreshToken stored = refreshTokenRepository
                 .findByToken(refreshTokenValue)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.REFRESH_TOKEN_NOT_FOUND, null)));
 
         if (stored.isRevoked()) {
-            if (stored.getReplacedBy() != null) {
+            if (stored.getReplacedBy() != null && !rotatedJustNow(stored)) {
                 // Bu token daha önce rotation'da kullanılmış — eski token tekrar sunuluyor.
                 // Token çalınmış olabilir, kullanıcının tüm sessionlarını kapat.
                 log.warn("[Security] Refresh token reuse detected for user: {}", stored.getUser().getEmail());
@@ -180,6 +207,11 @@ public class AuthServiceImpl implements IAuthService {
         return new DtoAuthResponse(newAccessToken, newRefreshToken.getToken(), refreshedUser.getRoleType(),
                 refreshedUser.getId(), storeId, refreshedUser.getEmail(),
                 refreshedUser.getPreferredTheme(), refreshedUser.getPreferredLanguage());
+    }
+
+    /** Two tabs, or a retry after a lost response, may present the same token seconds apart: not theft. */
+    private static boolean rotatedJustNow(RefreshToken token) {
+        return token.getRevokedAt().isAfter(LocalDateTime.now().minus(REUSE_GRACE));
     }
 
     @Override
@@ -230,6 +262,7 @@ public class AuthServiceImpl implements IAuthService {
             user.setActive(true); // the reset link proves inbox ownership
         }
         userRepository.save(user);
+        refreshTokenRepository.revokeAllByUser(user, LocalDateTime.now());
 
         verificationTokenService.markAsUsed(verificationToken);
     }
@@ -237,6 +270,9 @@ public class AuthServiceImpl implements IAuthService {
     @Override
     public DtoAuthResponse verifyTotp(DtoVerifyTotpRequest request) {
         String email;
+        if (request.getPendingToken() == null || request.getPendingToken().isBlank()) {
+            throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_PENDING_TOKEN_INVALID, null));
+        }
         try {
             if (jwtService.isPendingTwoFactorToken(request.getPendingToken())) {
                 email = jwtService.extractUsername(request.getPendingToken());
@@ -254,7 +290,7 @@ public class AuthServiceImpl implements IAuthService {
             throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_NOT_ENABLED, null));
         }
 
-        if (!twoFactorService.verifyCode(user.getTotpSecret(), request.getCode())) {
+        if (!twoFactorService.verifyCodeOrRecovery(user, request.getCode())) {
             throw new BaseException(new ErrorMessage(MessageType.TWO_FACTOR_INVALID_CODE, null));
         }
 

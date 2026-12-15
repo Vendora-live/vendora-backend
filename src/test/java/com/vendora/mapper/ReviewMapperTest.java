@@ -3,6 +3,8 @@ package com.vendora.mapper;
 import com.vendora.entities.Product;
 import com.vendora.entities.Review;
 import com.vendora.entities.User;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,5 +38,22 @@ class ReviewMapperTest {
         review.setProduct(product);
 
         assertEquals("Blue Mug", new ReviewMapper().toDto(review).getProductName());
+    }
+
+    @Test
+    void reviewDtoHasNoUserId() throws Exception {
+        User user = new User();
+        user.setId(1L);
+        user.setEmail("a@b.com");
+        Product product = new Product();
+        product.setId(2L);
+        Review review = new Review();
+        review.setUser(user);
+        review.setProduct(product);
+
+        JsonNode json = new ObjectMapper().findAndRegisterModules()
+                .valueToTree(new ReviewMapper().toDto(review));
+
+        assertFalse(json.has("userId"));
     }
 }

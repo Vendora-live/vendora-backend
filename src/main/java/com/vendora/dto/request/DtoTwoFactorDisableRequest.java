@@ -6,5 +6,5 @@ import lombok.Data;
 @Data
 public class DtoTwoFactorDisableRequest {
     @NotBlank
-    private String password;
+    private String code;
 }
