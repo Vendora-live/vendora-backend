@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -206,15 +207,17 @@ public class OrderServiceImpl implements IOrderService {
             paymentRepository.save(payment);
         });
 
+        // Restock all items of all sub-orders together so the product lock order stays ascending.
+        List<OrderItem> items = new ArrayList<>();
         if (order.getSubOrders() != null && !order.getSubOrders().isEmpty()) {
             for (Order subOrder : order.getSubOrders()) {
                 subOrder.setStatus(OrderStatus.CANCELLED);
-
-                restockItems(subOrder.getOrderItems());
+                items.addAll(subOrder.getOrderItems());
             }
         } else {
-            restockItems(order.getOrderItems());
+            items.addAll(order.getOrderItems());
         }
+        restockItems(items);
 
         couponReservation.release(orderId);
         orderRepository.save(order);
@@ -243,32 +246,6 @@ public class OrderServiceImpl implements IOrderService {
                 .toList();
 
         return PagerUtil.toPageableResponse(subOrders, dtoList);
-    }
-
-    @Override
-    @Transactional
-    public DtoOrder updateSubOrderStatus(Long subOrderId, OrderStatus status, Long storeId) {
-        Order subOrder = orderRepository.findById(subOrderId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, subOrderId.toString())));
-
-        if (!subOrder.getStore().getId().equals(storeId)) {
-            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You cannot update an order that is not from this store."));
-        }
-
-        subOrder.setStatus(status);
-        if (status == OrderStatus.DELIVERED) {
-            subOrder.setDeliveredAt(java.time.LocalDateTime.now());
-        }
-        Order savedSubOrder = orderRepository.save(subOrder);
-
-        if (subOrder.getParentOrder() != null) {
-            updateMasterOrderStatus(subOrder.getParentOrder());
-        }
-
-        sseEmitterService.sendToUser(savedSubOrder.getUser().getId(), "ORDER_STATUS_UPDATED",
-                new DtoSseNotification("ORDER_STATUS_UPDATED", status.name()));
-
-        return orderMapper.toDto(savedSubOrder);
     }
 
     @Override
@@ -332,18 +309,23 @@ public class OrderServiceImpl implements IOrderService {
     }
 
     private void updateStocks(List<CartItem> items) {
-        for (CartItem item : items) {
+        // Ascending product id over the whole cart: same lock order everywhere, so no deadlocks.
+        List<CartItem> sorted = new ArrayList<>(items);
+        sorted.sort(Comparator.comparing(item -> item.getProduct().getId()));
+        for (CartItem item : sorted) {
             productService.reduceStock(item.getProduct().getId(), item.getQuantity());
         }
     }
 
     private void restockItems(List<OrderItem> orderItems) {
-        for (OrderItem item : orderItems) {
+        List<OrderItem> sorted = new ArrayList<>(orderItems);
+        sorted.sort(Comparator.comparing(item -> item.getProduct().getId()));
+        for (OrderItem item : sorted) {
             productService.increaseStock(item.getProduct().getId(), item.getQuantity());
         }
     }
 
-    private void updateMasterOrderStatus(Order masterOrder) {
+    void updateMasterOrderStatus(Order masterOrder) {
         List<OrderStatus> subStatuses = masterOrder.getSubOrders().stream()
                 .map(Order::getStatus)
                 .toList();

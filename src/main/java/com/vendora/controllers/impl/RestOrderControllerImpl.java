@@ -4,7 +4,6 @@ import com.vendora.controllers.IRestOrderController;
 import com.vendora.controllers.RestBaseController;
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
-import com.vendora.enums.OrderStatus;
 import com.vendora.services.IOrderService;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
@@ -59,13 +58,6 @@ public class RestOrderControllerImpl extends RestBaseController implements IRest
     @Override
     public RootEntity<RestPageableEntity<DtoOrder>> findOrdersByStoreId(@PathVariable Long storeId, @AuthenticationPrincipal UserDetails userDetails, @ModelAttribute RestPageableRequest request) {
         return ok(orderService.findOrdersByStoreId(storeId, getUserIdByToken(userDetails), request));
-    }
-
-    @PatchMapping("/sub-order/{subOrderId}/status")
-    @PreAuthorize("hasRole('CORPORATE')")
-    @Override
-    public RootEntity<DtoOrder> updateSubOrderStatus(@PathVariable Long subOrderId, @RequestParam OrderStatus status, @RequestParam Long storeId) {
-        return ok(orderService.updateSubOrderStatus(subOrderId, status, storeId));
     }
 
     @GetMapping("/admin/all")

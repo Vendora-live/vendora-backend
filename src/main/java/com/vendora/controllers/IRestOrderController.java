@@ -2,7 +2,6 @@ package com.vendora.controllers;
 
 import com.vendora.dto.request.DtoOrderRequest;
 import com.vendora.dto.response.DtoOrder;
-import com.vendora.enums.OrderStatus;
 import com.vendora.utils.RestPageableEntity;
 import com.vendora.utils.RestPageableRequest;
 import com.vendora.utils.RootEntity;
@@ -21,8 +20,6 @@ public interface IRestOrderController {
 
     // --- CORP ---
     RootEntity<RestPageableEntity<DtoOrder>> findOrdersByStoreId(Long storeId, UserDetails userDetails, RestPageableRequest request);
-
-    RootEntity<DtoOrder> updateSubOrderStatus(Long subOrderId, OrderStatus status, Long storeId);
 
     // --- ADM ---
     RootEntity<RestPageableEntity<DtoOrder>> findAllOrders(RestPageableRequest request);
