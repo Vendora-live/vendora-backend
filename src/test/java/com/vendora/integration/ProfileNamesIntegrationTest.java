@@ -1,11 +1,11 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.dto.request.DtoCustomerProfileRequest;
-import com.vendora.entities.CustomerProfile;
-import com.vendora.entities.User;
-import com.vendora.enums.MembershipType;
-import com.vendora.enums.RoleType;
+import com.vendora.account.dto.DtoCustomerProfileRequest;
+import com.vendora.account.domain.CustomerProfile;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.MembershipType;
+import com.vendora.account.domain.RoleType;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 
@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProfileNamesIntegrationTest extends BaseIntegrationTest {
 
     @org.springframework.beans.factory.annotation.Autowired
-    private com.vendora.repositories.CustomerProfileRepository profileRepository;
+    private com.vendora.account.internal.CustomerProfileRepository profileRepository;
 
     private ResponseEntity<JsonNode> get(String token) {
         return restTemplate.exchange("/api/customer-profiles/my-profile", HttpMethod.GET,

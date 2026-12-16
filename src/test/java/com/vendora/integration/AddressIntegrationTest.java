@@ -1,9 +1,9 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.dto.request.DtoAddressRequest;
-import com.vendora.entities.User;
-import com.vendora.enums.RoleType;
+import com.vendora.account.dto.DtoAddressRequest;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.RoleType;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 

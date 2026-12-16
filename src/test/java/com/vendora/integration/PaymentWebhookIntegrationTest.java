@@ -1,11 +1,11 @@
 package com.vendora.integration;
 
-import com.vendora.entities.Address;
-import com.vendora.entities.Order;
-import com.vendora.entities.Payment;
-import com.vendora.entities.User;
-import com.vendora.enums.OrderStatus;
-import com.vendora.enums.PaymentStatus;
+import com.vendora.account.domain.Address;
+import com.vendora.order.domain.Order;
+import com.vendora.payment.domain.Payment;
+import com.vendora.account.domain.User;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.payment.domain.PaymentStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
@@ -76,7 +76,7 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
     private record WebhookScenario(Order order, Payment payment) {}
 
     private WebhookScenario createPendingOrderWithPayment() {
-        User user = createActiveUser(uid() + "@webhook.com", "pass", com.vendora.enums.RoleType.INDIVIDUAL);
+        User user = createActiveUser(uid() + "@webhook.com", "pass", com.vendora.account.domain.RoleType.INDIVIDUAL);
         Address address = createAddress(user);
         Order order = createOrder(user, address, null, OrderStatus.PENDING);
         Payment payment = createPendingPayment(order, "cs_test_" + uid());
@@ -118,11 +118,11 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
     @Test
     @SuppressWarnings("unchecked")
     void paid_webhook_passes_plain_mail_items_to_async_order_emails() throws Exception {
-        User buyer = createActiveUser(uid() + "@webhook.com", "pass", com.vendora.enums.RoleType.INDIVIDUAL);
+        User buyer = createActiveUser(uid() + "@webhook.com", "pass", com.vendora.account.domain.RoleType.INDIVIDUAL);
         Address address = createAddress(buyer);
-        com.vendora.entities.Store store = createStore(
-                createActiveUser(uid() + "@seller.com", "pass", com.vendora.enums.RoleType.CORPORATE));
-        com.vendora.entities.Product product = createProduct(store, new java.math.BigDecimal("40.00"));
+        com.vendora.store.domain.Store store = createStore(
+                createActiveUser(uid() + "@seller.com", "pass", com.vendora.account.domain.RoleType.CORPORATE));
+        com.vendora.catalog.domain.Product product = createProduct(store, new java.math.BigDecimal("40.00"));
         Order master = createOrder(buyer, address, null, OrderStatus.PENDING);
         Order sub = createOrder(buyer, address, master, OrderStatus.PENDING);
         sub.setStore(store);
@@ -139,15 +139,15 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
                 "/api/payments/webhook", HttpMethod.POST, new HttpEntity<>(payload, headers), String.class);
         assertEquals(HttpStatus.OK, response.getStatusCode());
 
-        org.mockito.ArgumentCaptor<java.util.List<com.vendora.mail.OrderMailItem>> storeItems =
+        org.mockito.ArgumentCaptor<java.util.List<com.vendora.notification.OrderMailItem>> storeItems =
                 org.mockito.ArgumentCaptor.forClass(java.util.List.class);
         org.mockito.Mockito.verify(emailService).sendNewOrderNotificationToStore(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(master.getId().toString()),
                 storeItems.capture(), org.mockito.ArgumentMatchers.any());
-        assertEquals(java.util.List.of(new com.vendora.mail.OrderMailItem("Test Product", 2, new java.math.BigDecimal("40.00"))),
+        assertEquals(java.util.List.of(new com.vendora.notification.OrderMailItem("Test Product", 2, new java.math.BigDecimal("40.00"))),
                 storeItems.getValue());
 
-        org.mockito.ArgumentCaptor<java.util.List<com.vendora.mail.OrderMailItem>> buyerItems =
+        org.mockito.ArgumentCaptor<java.util.List<com.vendora.notification.OrderMailItem>> buyerItems =
                 org.mockito.ArgumentCaptor.forClass(java.util.List.class);
         org.mockito.Mockito.verify(emailService).sendOrderConfirmationEmail(
                 org.mockito.ArgumentMatchers.eq(buyer.getEmail()), org.mockito.ArgumentMatchers.any(),

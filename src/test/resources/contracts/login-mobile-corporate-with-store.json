@@ -1,0 +1,15 @@
+{
+  "status" : 200,
+  "payload" : {
+    "accessToken" : "<token>",
+    "refreshToken" : "<token>",
+    "role" : "CORPORATE",
+    "userId" : "<number>",
+    "storeId" : "<number>",
+    "email" : "<email>",
+    "preferredTheme" : "light",
+    "preferredLanguage" : "tr",
+    "requiresTwoFactor" : false,
+    "twoFactorPendingToken" : null
+  }
+}

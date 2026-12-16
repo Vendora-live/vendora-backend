@@ -3,9 +3,17 @@ package com.vendora.integration;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.stripe.Stripe;
-import com.vendora.dto.request.DtoRefundRequest;
-import com.vendora.entities.*;
-import com.vendora.enums.*;
+import com.vendora.refund.dto.DtoRefundRequest;
+import com.vendora.account.domain.Address;
+import com.vendora.account.domain.User;
+import com.vendora.catalog.domain.Product;
+import com.vendora.order.domain.Order;
+import com.vendora.order.domain.OrderItem;
+import com.vendora.payment.domain.Payment;
+import com.vendora.store.domain.Store;
+import com.vendora.account.domain.RoleType;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.refund.domain.RefundRequestStatus;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -168,10 +176,10 @@ class RefundIntegrationTest extends BaseIntegrationTest {
         long refundId = created.getBody().path("payload").path("id").asLong();
 
         // Reject refund
-        var rejectBody = new com.vendora.dto.request.DtoRejectRefundRequest();
+        var rejectBody = new com.vendora.refund.dto.DtoRejectRefundRequest();
         rejectBody.setRejectionReason("Reason not valid");
 
-        HttpEntity<com.vendora.dto.request.DtoRejectRefundRequest> rejectHttp =
+        HttpEntity<com.vendora.refund.dto.DtoRejectRefundRequest> rejectHttp =
                 new HttpEntity<>(rejectBody, bearerHeaders(tokenFor(s.seller())));
         ResponseEntity<com.fasterxml.jackson.databind.JsonNode> rejected = restTemplate.exchange(
                 "/api/refunds/" + refundId + "/reject?storeId=" + s.store().getId(),
@@ -222,7 +230,7 @@ class RefundIntegrationTest extends BaseIntegrationTest {
                 com.fasterxml.jackson.databind.JsonNode.class);
         long refundId = created.getBody().path("payload").path("id").asLong();
 
-        var rejectBody = new com.vendora.dto.request.DtoRejectRefundRequest();
+        var rejectBody = new com.vendora.refund.dto.DtoRejectRefundRequest();
         rejectBody.setRejectionReason("nope");
         ResponseEntity<String> rejected = restTemplate.exchange(
                 "/api/refunds/" + refundId + "/reject?storeId=" + s.store().getId(),

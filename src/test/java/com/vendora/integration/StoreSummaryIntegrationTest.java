@@ -1,9 +1,18 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.entities.*;
-import com.vendora.enums.*;
-import com.vendora.repositories.ProductQuestionRepository;
+import com.vendora.account.domain.Address;
+import com.vendora.account.domain.User;
+import com.vendora.catalog.domain.Product;
+import com.vendora.catalog.domain.ProductQuestion;
+import com.vendora.order.domain.Order;
+import com.vendora.order.domain.OrderItem;
+import com.vendora.refund.domain.RefundRequest;
+import com.vendora.store.domain.Store;
+import com.vendora.account.domain.RoleType;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.refund.domain.RefundRequestStatus;
+import com.vendora.catalog.internal.ProductQuestionRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.*;

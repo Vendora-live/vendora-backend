@@ -1,0 +1,17 @@
+{
+  "status" : 200,
+  "payload" : {
+    "content" : [ {
+      "id" : "<number>",
+      "createdAt" : "<datetime>",
+      "updatedAt" : "<datetime>",
+      "email" : "<email>",
+      "roleType" : "CORPORATE",
+      "storeId" : "<number>",
+      "active" : true
+    } ],
+    "pageNumber" : 0,
+    "pageSize" : 10,
+    "totalElement" : 1
+  }
+}

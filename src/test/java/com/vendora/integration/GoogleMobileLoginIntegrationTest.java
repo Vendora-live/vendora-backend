@@ -1,14 +1,14 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.entities.User;
-import com.vendora.enums.AuthProvider;
-import com.vendora.enums.RoleType;
-import com.vendora.exception.BaseException;
-import com.vendora.exception.ErrorMessage;
-import com.vendora.exception.MessageType;
-import com.vendora.services.impl.GoogleIdTokenService;
-import com.vendora.services.impl.GoogleIdTokenService.GoogleIdentity;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.AuthProvider;
+import com.vendora.account.domain.RoleType;
+import com.vendora.shared.exception.BaseException;
+import com.vendora.shared.exception.ErrorMessage;
+import com.vendora.shared.exception.MessageType;
+import com.vendora.account.internal.GoogleIdTokenService;
+import com.vendora.account.internal.GoogleIdTokenService.GoogleIdentity;
 import dev.samstevens.totp.code.DefaultCodeGenerator;
 import dev.samstevens.totp.time.SystemTimeProvider;
 import org.junit.jupiter.api.Test;

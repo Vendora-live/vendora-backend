@@ -1,12 +1,12 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.entities.RefreshToken;
-import com.vendora.entities.User;
-import com.vendora.enums.RoleType;
-import com.vendora.enums.TokenType;
-import com.vendora.repositories.RefreshTokenRepository;
-import com.vendora.services.IVerificationTokenService;
+import com.vendora.account.domain.RefreshToken;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.RoleType;
+import com.vendora.account.domain.TokenType;
+import com.vendora.account.internal.RefreshTokenRepository;
+import com.vendora.account.IVerificationTokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;

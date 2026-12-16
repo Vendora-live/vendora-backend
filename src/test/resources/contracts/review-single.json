@@ -1,0 +1,14 @@
+{
+  "status" : 200,
+  "payload" : {
+    "id" : "<number>",
+    "createdAt" : "<datetime>",
+    "updatedAt" : "<datetime>",
+    "productId" : "<number>",
+    "productName" : "Contract Product A",
+    "reviewerName" : "Furkan D.",
+    "starRating" : 5,
+    "commentText" : "Great",
+    "sentiment" : "POSITIVE"
+  }
+}

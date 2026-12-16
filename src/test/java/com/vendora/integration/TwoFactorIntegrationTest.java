@@ -1,9 +1,9 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.entities.User;
-import com.vendora.enums.AuthProvider;
-import com.vendora.enums.RoleType;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.AuthProvider;
+import com.vendora.account.domain.RoleType;
 import dev.samstevens.totp.code.DefaultCodeGenerator;
 import dev.samstevens.totp.time.SystemTimeProvider;
 import org.junit.jupiter.api.Test;

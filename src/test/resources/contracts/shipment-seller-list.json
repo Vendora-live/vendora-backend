@@ -1,0 +1,20 @@
+{
+  "status" : 200,
+  "payload" : {
+    "content" : [ {
+      "id" : "<number>",
+      "createdAt" : "<datetime>",
+      "updatedAt" : "<datetime>",
+      "orderId" : "<number>",
+      "trackingNumber" : "<tracking>",
+      "warehouse" : "Contract Warehouse",
+      "mode" : "STANDARD",
+      "status" : "IN_TRANSIT",
+      "estimatedDeliveryDate" : "<datetime>",
+      "deliveryAddress" : "Test Street 1"
+    } ],
+    "pageNumber" : 0,
+    "pageSize" : 10,
+    "totalElement" : 1
+  }
+}

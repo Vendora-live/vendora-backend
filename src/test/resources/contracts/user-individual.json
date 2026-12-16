@@ -1,0 +1,12 @@
+{
+  "status" : 200,
+  "payload" : {
+    "id" : "<number>",
+    "createdAt" : "<datetime>",
+    "updatedAt" : "<datetime>",
+    "email" : "<email>",
+    "roleType" : "INDIVIDUAL",
+    "storeId" : null,
+    "active" : true
+  }
+}
