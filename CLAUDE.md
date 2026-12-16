@@ -81,6 +81,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
 - `User.firstName/lastName` (nullable, 50): public names come from `account/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
 - `@Async` methods (mails) get plain values only (`notification/OrderMailItem`), never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
+- `String.format` with numbers always needs a `Locale`: dev machines are Turkish (`39,98`), CI and Docker are English (`39.98`).
 - CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
 
 ## Architecture direction (Phase 5)

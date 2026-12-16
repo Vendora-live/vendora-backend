@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,6 +27,18 @@ class OrderMailHtmlTest {
             new OrderMailItem("Red Hat", 1, new BigDecimal("5.50")));
 
     private void check(String golden, String subject, Consumer<EmailServiceImpl> send) throws IOException {
+        Locale original = Locale.getDefault();
+        try {
+            for (Locale locale : List.of(Locale.US, Locale.forLanguageTag("tr-TR"))) {
+                Locale.setDefault(locale);
+                checkWithDefaultLocale(golden, subject, send);
+            }
+        } finally {
+            Locale.setDefault(original);
+        }
+    }
+
+    private void checkWithDefaultLocale(String golden, String subject, Consumer<EmailServiceImpl> send) throws IOException {
         EmailSender sender = mock(EmailSender.class);
         MailLayout layout = new MailLayout(sender);
         ReflectionTestUtils.setField(layout, "baseUrl", "http://localhost:4200");

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Slf4j
@@ -19,6 +20,11 @@ import java.util.Map;
 public class EmailServiceImpl implements IEmailService {
 
     private final MailLayout layout;
+
+    /** Amount in the mail's language, independent of the server locale: tr "39,98 TL", en "39.98 TL". */
+    private static String money(BigDecimal amount, boolean tr) {
+        return String.format(tr ? Locale.forLanguageTag("tr") : Locale.ENGLISH, "%.2f TL", amount);
+    }
 
     private String buildOrderItemsTable(List<OrderMailItem> items, String lang) {
         boolean tr = MailLayout.isTr(lang);
@@ -35,7 +41,7 @@ public class EmailServiceImpl implements IEmailService {
             sb.append("<tr>")
                     .append("<td>").append(item.productName()).append("</td>")
                     .append("<td style=\"text-align:center;\">").append(item.quantity()).append("</td>")
-                    .append("<td style=\"text-align:right;\">").append(String.format("%.2f TL", subtotal)).append("</td>")
+                    .append("<td style=\"text-align:right;\">").append(money(subtotal, tr)).append("</td>")
                     .append("</tr>");
         }
 
@@ -64,7 +70,7 @@ public class EmailServiceImpl implements IEmailService {
                 + layout.buildDivider()
                 + layout.buildInfoTable(
                         layout.buildInfoRow(tr ? "Sipariş Numarası" : "Order Number", "#" + orderNumber),
-                        layout.buildInfoRow(tr ? "Toplam Tutar" : "Total Amount", String.format("%.2f TL", totalAmount)))
+                        layout.buildInfoRow(tr ? "Toplam Tutar" : "Total Amount", money(totalAmount, tr)))
                 + layout.buildDivider()
                 + layout.buildAlert((tr ? "&#128666; Siparişiniz kargoya verildiğinde takip bilgisiyle birlikte sizi bilgilendireceğiz."
                                  : "&#128666; We will notify you when your order is shipped with tracking information."),
