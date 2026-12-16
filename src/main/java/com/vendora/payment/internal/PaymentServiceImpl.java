@@ -9,9 +9,9 @@ import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.order.domain.Order;
+import com.vendora.order.domain.OrderItem;
 import com.vendora.notification.OrderMailItem;
 import com.vendora.payment.domain.Payment;
-import com.vendora.order.internal.OrderRepository;
 import com.vendora.notification.IEmailService;
 import com.vendora.order.IOrderService;
 import com.vendora.payment.IPaymentService;
@@ -49,7 +49,6 @@ import java.util.Optional;
 public class PaymentServiceImpl implements IPaymentService {
 
     private final PaymentRepository paymentRepository;
-    private final OrderRepository orderRepository;
     private final IOrderService orderService;
     private final IEmailService emailService;
     private final PaymentMapper paymentMapper;
@@ -98,8 +97,7 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     private Order getOwnedOrder(Long orderId, Long userId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
+        Order order = orderService.findEntityOrderById(orderId);
         if (!order.getUser().getId().equals(userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not access this order's payment."));
         }
@@ -233,7 +231,7 @@ public class PaymentServiceImpl implements IPaymentService {
                 subOrder.setStatus(OrderStatus.PAID);
 
                 List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
-                        : subOrder.getOrderItems().stream().map(OrderMailItem::from).toList();
+                        : subOrder.getOrderItems().stream().map(PaymentServiceImpl::toMailItem).toList();
                 allItems.addAll(storeItems);
 
                 if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
@@ -247,8 +245,6 @@ public class PaymentServiceImpl implements IPaymentService {
             }
         }
 
-        orderRepository.save(masterOrder);
-
         emailService.sendOrderConfirmationEmail(
                 masterOrder.getUser().getEmail(),
                 masterOrder.getId().toString(),
@@ -256,6 +252,11 @@ public class PaymentServiceImpl implements IPaymentService {
                 allItems,
                 masterOrder.getUser().getPreferredLanguage()
         );
+    }
+
+    /** Call inside the transaction (reads the product name). */
+    private static OrderMailItem toMailItem(OrderItem item) {
+        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
     }
 
     @Override
@@ -370,5 +371,10 @@ public class PaymentServiceImpl implements IPaymentService {
         } catch (Exception e) {
             throw new RuntimeException("Webhook processing failed", e);
         }
+    }
+
+    @Override
+    public void deleteForUser(Long userId) {
+        paymentRepository.deleteAllByUserId(userId);
     }
 }

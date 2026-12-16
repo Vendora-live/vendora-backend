@@ -11,11 +11,11 @@ import com.vendora.order.domain.OrderStatus;
 import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.AddressRepository;
-import com.vendora.account.internal.UserRepository;
-import com.vendora.coupon.internal.CouponRepository;
-import com.vendora.payment.internal.PaymentRepository;
-import com.vendora.store.internal.StoreRepository;
+import com.vendora.account.IAddressService;
+import com.vendora.account.IUserService;
+import com.vendora.coupon.ICouponService;
+import com.vendora.payment.PaymentRecords;
+import com.vendora.store.IStoreService;
 import com.vendora.cart.ICartService;
 import com.vendora.catalog.IProductService;
 import com.vendora.notification.IEmailService;
@@ -44,11 +44,11 @@ class OrderServiceImplTest {
     @Mock OrderRepository orderRepository;
     @Mock ICartService cartService;
     @Mock IProductService productService;
-    @Mock UserRepository userRepository;
-    @Mock StoreRepository storeRepository;
-    @Mock PaymentRepository paymentRepository;
-    @Mock AddressRepository addressRepository;
-    @Mock CouponRepository couponRepository;
+    @Mock IUserService userService;
+    @Mock IStoreService storeService;
+    @Mock PaymentRecords paymentRecords;
+    @Mock IAddressService addressService;
+    @Mock ICouponService couponService;
     @Mock com.vendora.coupon.CouponReservation couponReservation;
     @Mock com.vendora.payment.PaymentReconciler paymentReconciler;
     @Mock IEmailService emailService;
@@ -158,7 +158,7 @@ class OrderServiceImplTest {
         subOrder1.getOrderItems().add(item);
 
         when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.empty());
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.empty());
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
         doNothing().when(emailService).sendOrderCancellationEmail(any(), any(), any(), any());
 
@@ -196,16 +196,16 @@ class OrderServiceImplTest {
         payment.setStatus(PaymentStatus.PENDING);
 
         when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         doNothing().when(emailService).sendOrderCancellationEmail(any(), any(), any(), any());
         when(paymentReconciler.closeIfUnpaid(payment)).thenReturn(true);
 
         orderService.cancelOrder(masterOrder.getId(), user.getId());
 
         assertEquals(PaymentStatus.FAILED, payment.getStatus());
-        verify(paymentRepository).save(payment);
+        verify(paymentRecords).save(payment);
         verify(paymentReconciler).closeIfUnpaid(payment); // open Stripe payment closed first
     }
 
@@ -218,7 +218,7 @@ class OrderServiceImplTest {
         payment.setStatus(PaymentStatus.PENDING);
 
         when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(paymentReconciler.closeIfUnpaid(payment)).thenReturn(false); // marked PAID instead
 
         BaseException ex = assertThrows(BaseException.class, () ->
@@ -238,7 +238,7 @@ class OrderServiceImplTest {
         payment.setStatus(PaymentStatus.PENDING);
 
         when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(paymentReconciler.closeIfUnpaid(payment))
                 .thenThrow(new com.stripe.exception.ApiConnectionException("stripe down"));
 

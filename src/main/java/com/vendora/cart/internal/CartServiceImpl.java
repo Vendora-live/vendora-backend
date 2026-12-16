@@ -9,13 +9,12 @@ import com.vendora.cart.domain.CartItem;
 import com.vendora.coupon.domain.Coupon;
 import com.vendora.catalog.domain.Product;
 import com.vendora.account.domain.User;
-import com.vendora.coupon.domain.CouponType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.coupon.internal.CouponRepository;
-import com.vendora.catalog.internal.ProductRepository;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.catalog.IProductService;
+import com.vendora.coupon.ICouponService;
+import com.vendora.account.IUserService;
 import com.vendora.cart.ICartService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
@@ -30,7 +29,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -43,10 +41,10 @@ import java.util.Optional;
 public class CartServiceImpl implements ICartService {
 
     private final CartRepository cartRepository;
-    private final ProductRepository productRepository;
-    private final UserRepository userRepository;
+    private final IProductService productService;
+    private final IUserService userService;
     private final CartMapper cartMapper;
-    private final CouponRepository couponRepository;
+    private final ICouponService couponService;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
 
@@ -90,7 +88,7 @@ public class CartServiceImpl implements ICartService {
     @Transactional
     public DtoCart addItemToCart(Long userId, DtoCartItemRequest itemRequest) {
         Cart cart = getCart(userId);
-        Product product = getProduct(itemRequest.getProductId());
+        Product product = productService.getProduct(itemRequest.getProductId());
 
         updateOrAddCartItem(cart, product, itemRequest.getQuantity());
         calculateAndSetCartTotals(cart);
@@ -135,6 +133,37 @@ public class CartServiceImpl implements ICartService {
 
     @Override
     @Transactional
+    public DtoCart applyCouponToCart(Long userId, String code) {
+        Cart cart = getCart(userId);
+
+        Coupon coupon = couponService.findCoupon(code)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.COUPON_NOT_FOUND, code)));
+
+        BigDecimal storeSubtotal = storeSubtotal(cart, coupon.getStore().getId());
+        couponService.validateApplicable(coupon, userId, storeSubtotal, code);
+
+        cart.setAppliedCouponCode(coupon.getCode());
+        cart.setDiscountAmount(couponService.calculateDiscount(coupon, storeSubtotal));
+
+        DtoCart dto = cartMapper.toDto(cartRepository.save(cart));
+        putCartInCache(CART_KEY_PREFIX + userId, dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public DtoCart removeCouponFromCart(Long userId) {
+        Cart cart = getCart(userId);
+        cart.setAppliedCouponCode(null);
+        cart.setDiscountAmount(BigDecimal.ZERO);
+
+        DtoCart dto = cartMapper.toDto(cartRepository.save(cart));
+        putCartInCache(CART_KEY_PREFIX + userId, dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
     public void clearCart(Long userId) {
         Cart cart = getCart(userId);
         cart.getCartItems().clear();
@@ -142,11 +171,7 @@ public class CartServiceImpl implements ICartService {
         cart.setAppliedCouponCode(null);
         cart.setDiscountAmount(BigDecimal.ZERO);
         cartRepository.save(cart);
-        try {
-            redisTemplate.delete(CART_KEY_PREFIX + userId);
-        } catch (DataAccessException e) {
-            log.warn("[Cache] Redis unavailable, cart cache not evicted for user {}: {}", userId, e.getMessage());
-        }
+        evictCartCache(userId);
     }
 
     @Override
@@ -161,8 +186,7 @@ public class CartServiceImpl implements ICartService {
     public Cart findEntityCartByUserId(Long userId) {
         return cartRepository.findByUserId(userId)
                 .orElseGet(() -> {
-                    User user = userRepository.findById(userId)
-                            .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+                    User user = userService.getUser(userId);
 
                     Cart newCart = new Cart();
                     newCart.setUser(user);
@@ -175,11 +199,6 @@ public class CartServiceImpl implements ICartService {
     private Cart getCart(Long userId) {
         return cartRepository.findByUserId(userId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
-    }
-
-    private Product getProduct(Long productId) {
-        return productRepository.findById(productId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString())));
     }
 
     private void updateOrAddCartItem(Cart cart, Product product, int quantity) {
@@ -205,29 +224,34 @@ public class CartServiceImpl implements ICartService {
         cart.setTotalPrice(total);
 
         if (cart.getAppliedCouponCode() != null) {
-            couponRepository.findByCodeIgnoreCase(cart.getAppliedCouponCode()).ifPresentOrElse(coupon -> {
+            couponService.findCoupon(cart.getAppliedCouponCode()).ifPresentOrElse(coupon -> {
                 boolean expired = coupon.getExpiryDate() != null && coupon.getExpiryDate().isBefore(LocalDateTime.now());
                 if (!coupon.isActive() || expired) {
                     cart.setAppliedCouponCode(null);
                     cart.setDiscountAmount(BigDecimal.ZERO);
                     return;
                 }
-                BigDecimal storeSubtotal = cart.getCartItems().stream()
-                        .filter(item -> item.getProduct().getStore().getId().equals(coupon.getStore().getId()))
-                        .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                BigDecimal discount;
-                if (coupon.getType() == CouponType.PERCENTAGE) {
-                    discount = storeSubtotal.multiply(coupon.getDiscountValue())
-                            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-                } else {
-                    discount = coupon.getDiscountValue().min(storeSubtotal);
-                }
-                cart.setDiscountAmount(discount);
+                cart.setDiscountAmount(couponService.calculateDiscount(coupon,
+                        storeSubtotal(cart, coupon.getStore().getId())));
             }, () -> {
                 cart.setAppliedCouponCode(null);
                 cart.setDiscountAmount(BigDecimal.ZERO);
             });
+        }
+    }
+
+    private BigDecimal storeSubtotal(Cart cart, Long storeId) {
+        return cart.getCartItems().stream()
+                .filter(item -> item.getProduct().getStore().getId().equals(storeId))
+                .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private void evictCartCache(Long userId) {
+        try {
+            redisTemplate.delete(CART_KEY_PREFIX + userId);
+        } catch (DataAccessException e) {
+            log.warn("[Cache] Redis unavailable, cart cache not evicted for user {}: {}", userId, e.getMessage());
         }
     }
 
@@ -251,4 +275,10 @@ public class CartServiceImpl implements ICartService {
         }
     }
 
+
+    @Override
+    public void deleteForUser(Long userId) {
+        cartRepository.findByUserId(userId).ifPresent(cartRepository::delete);
+        evictCartCache(userId);
+    }
 }

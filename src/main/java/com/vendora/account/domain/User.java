@@ -1,8 +1,7 @@
 package com.vendora.account.domain;
 
-import com.vendora.cart.domain.Cart;
+import com.vendora.shared.AuthenticatedUser;
 import com.vendora.shared.BaseEntity;
-import com.vendora.store.domain.Store;
 import jakarta.persistence.*;
 import lombok.*;
 import org.springframework.security.core.GrantedAuthority;
@@ -18,7 +17,7 @@ import java.util.List;
 @Setter
 @AllArgsConstructor
 @NoArgsConstructor
-public class User extends BaseEntity implements UserDetails {
+public class User extends BaseEntity implements UserDetails, AuthenticatedUser {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -52,12 +51,6 @@ public class User extends BaseEntity implements UserDetails {
 
     @Column(nullable = false, columnDefinition = "boolean not null default false")
     private boolean twoFactorEnabled = false;
-
-    @OneToOne(mappedBy = "owner", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    private Store store;
-
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    private Cart cart;
 
     @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private CustomerProfile customerProfile;

@@ -5,7 +5,6 @@ import com.vendora.order.dto.DtoOrderRequest;
 import com.vendora.order.dto.DtoOrder;
 import com.vendora.notification.dto.DtoSseNotification;
 import com.vendora.account.domain.Address;
-import com.vendora.account.domain.User;
 import com.vendora.cart.domain.Cart;
 import com.vendora.cart.domain.CartItem;
 import com.vendora.order.domain.Order;
@@ -17,21 +16,21 @@ import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.AddressRepository;
-import com.vendora.account.internal.UserRepository;
-import com.vendora.coupon.internal.CouponRepository;
-import com.vendora.payment.internal.PaymentRepository;
-import com.vendora.store.internal.StoreRepository;
+import com.vendora.account.IAddressService;
+import com.vendora.account.IUserService;
+import com.vendora.coupon.ICouponService;
 import com.vendora.cart.ICartService;
 import com.vendora.notification.IEmailService;
 import com.vendora.order.IOrderService;
 import com.vendora.catalog.IProductService;
+import com.vendora.store.IStoreService;
 import com.vendora.notification.SseEmitterService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.coupon.CouponReservation;
 import com.vendora.payment.PaymentReconciler;
+import com.vendora.payment.PaymentRecords;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -41,9 +40,11 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -53,11 +54,11 @@ public class OrderServiceImpl implements IOrderService {
     private final OrderRepository orderRepository;
     private final ICartService cartService;
     private final IProductService productService;
-    private final UserRepository userRepository;
-    private final StoreRepository storeRepository;
-    private final PaymentRepository paymentRepository;
-    private final AddressRepository addressRepository;
-    private final CouponRepository couponRepository;
+    private final IUserService userService;
+    private final IStoreService storeService;
+    private final PaymentRecords paymentRecords;
+    private final IAddressService addressService;
+    private final ICouponService couponService;
     private final CouponReservation couponReservation;
     private final PaymentReconciler paymentReconciler;
     private final IEmailService emailService;
@@ -72,8 +73,7 @@ public class OrderServiceImpl implements IOrderService {
             throw new BaseException(new ErrorMessage(MessageType.CART_IS_EMPTY, userId.toString()));
         }
 
-        Address address = addressRepository.findById(request.getAddressId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ADDRESS_NOT_FOUND, request.getAddressId().toString())));
+        Address address = addressService.getAddress(request.getAddressId());
 
         if (!address.getUser().getId().equals(userId)) {
             throw new BaseException(new ErrorMessage(MessageType.ADDRESS_USER_MISMATCH, address.getId().toString()));
@@ -112,7 +112,7 @@ public class OrderServiceImpl implements IOrderService {
 
         if (cart.getAppliedCouponCode() != null) {
             // Counted only when paid; the reservation holds a slot of the limit until then.
-            couponRepository.findByCodeIgnoreCase(cart.getAppliedCouponCode()).ifPresent(coupon ->
+            couponService.findCoupon(cart.getAppliedCouponCode()).ifPresent(coupon ->
                     couponReservation.reserve(coupon, cart.getUser(), savedMaster.getId()));
         }
 
@@ -183,7 +183,7 @@ public class OrderServiceImpl implements IOrderService {
 
         // Ask Stripe first: a lost webhook leaves a charged order PENDING here (it gets marked
         // PAID instead), and an open payment is closed so it can't be paid after cancelling.
-        Payment payment = paymentRepository.findByOrderId(orderId).orElse(null);
+        Payment payment = paymentRecords.findByOrderId(orderId).orElse(null);
         if (payment != null) {
             boolean unpaid;
             try {
@@ -214,9 +214,9 @@ public class OrderServiceImpl implements IOrderService {
         Long orderId = order.getId();
         order.setStatus(OrderStatus.CANCELLED);
 
-        paymentRepository.findByOrderId(orderId).ifPresent(payment -> {
+        paymentRecords.findByOrderId(orderId).ifPresent(payment -> {
             payment.setStatus(PaymentStatus.FAILED);
-            paymentRepository.save(payment);
+            paymentRecords.save(payment);
         });
 
         // Restock all items of all sub-orders together so the product lock order stays ascending.
@@ -237,10 +237,9 @@ public class OrderServiceImpl implements IOrderService {
 
     @Override
     public RestPageableEntity<DtoOrder> findOrdersByStoreId(Long storeId, Long userId, RestPageableRequest request) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        userService.getUser(userId);
 
-        if (!user.getStore().getId().equals(storeId)) {
+        if (!storeService.isOwner(storeId, userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, null));
         }
 
@@ -285,14 +284,48 @@ public class OrderServiceImpl implements IOrderService {
     }
 
     @Override
+    public Optional<OrderItem> findOrderItemOfUser(Long orderItemId, Long userId) {
+        return orderRepository.findOrderItemByIdAndUserId(orderItemId, userId);
+    }
+
+    @Override
+    public boolean hasUserReceivedProduct(Long userId, Long productId) {
+        return orderRepository.hasUserPurchasedAndReceivedProduct(userId, productId, OrderStatus.DELIVERED);
+    }
+
+    @Override
+    public boolean hasUserReceivedOrderFromStore(Long userId, Long storeId) {
+        return orderRepository.hasUserReceivedOrderFromStore(userId, storeId, OrderStatus.DELIVERED);
+    }
+
+    @Override
+    public List<Order> findUnpaidMasterOrdersBefore(LocalDateTime cutoff) {
+        return orderRepository.findByStatusAndParentOrderIsNullAndOrderDateBefore(OrderStatus.PENDING, cutoff);
+    }
+
+    @Override
+    public List<Order> findAllByStoreId(Long storeId) {
+        return orderRepository.findAllByStoreId(storeId);
+    }
+
+    @Override
+    public long countSubOrdersByStatus(Long storeId, OrderStatus status) {
+        return orderRepository.countByStoreIdAndParentOrderIsNotNullAndStatus(storeId, status);
+    }
+
+    @Override
+    public BigDecimal sumSubOrderTotalsSince(Long storeId, LocalDateTime since, Collection<OrderStatus> excluded) {
+        return orderRepository.sumSubOrderTotalsSince(storeId, since, excluded);
+    }
+
+    @Override
     public void processItemRefund(Order order, OrderItem itemToRefund) {
         productService.increaseStock(itemToRefund.getProduct().getId(), itemToRefund.getQuantity());
         orderRepository.save(order);
     }
 
     private Order createSubOrder(Order masterOrder, Long storeId, List<CartItem> cartItems) {
-        Store store = storeRepository.findById(storeId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, storeId.toString())));
+        Store store = storeService.getStore(storeId);
 
         Order subOrder = new Order();
         subOrder.setParentOrder(masterOrder);
@@ -375,4 +408,11 @@ public class OrderServiceImpl implements IOrderService {
         orderRepository.save(masterOrder);
     }
 
+
+    @Override
+    public void deleteForUser(Long userId) {
+        orderRepository.deleteOrderItemsByUserId(userId);
+        orderRepository.deleteSubOrdersByUserId(userId);
+        orderRepository.deleteAllByUserId(userId);
+    }
 }

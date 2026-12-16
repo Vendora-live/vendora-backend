@@ -7,12 +7,7 @@ import com.vendora.account.domain.RoleType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.payment.internal.PaymentRepository;
-import com.vendora.review.internal.ReviewRepository;
-import com.vendora.shipping.internal.ShipmentRepository;
-import com.vendora.store.internal.CorporateUpdateRequestRepository;
-import com.vendora.insight.IAuditLogService;
+import com.vendora.shared.audit.AuditTrail;
 import com.vendora.account.IUserService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
@@ -25,21 +20,17 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements IUserService {
 
     private final UserRepository userRepository;
-    private final IAuditLogService auditLogService;
+    private final AuditTrail auditTrail;
     private final UserMapper userMapper;
     private final RefreshTokenRepository refreshTokenRepository;
     private final VerificationTokenRepository verificationTokenRepository;
-    private final CorporateUpdateRequestRepository corporateUpdateRequestRepository;
-    private final ReviewRepository reviewRepository;
-    private final PaymentRepository paymentRepository;
-    private final ShipmentRepository shipmentRepository;
-    private final OrderRepository orderRepository;
     private final AddressRepository addressRepository;
 
     private Long currentAdminId() {
@@ -130,7 +121,7 @@ public class UserServiceImpl implements IUserService {
 
         Long adminId = currentAdminId();
         if (adminId != null) {
-            auditLogService.logAction(adminId, RoleType.ADMIN, "USER_UPDATED",
+            auditTrail.logAdminAction(adminId, "USER_UPDATED",
                     "Updated user id=" + id + " email=" + user.getEmail());
         }
 
@@ -155,40 +146,22 @@ public class UserServiceImpl implements IUserService {
     }
 
     @Override
-    @Transactional
-    public void deleteUserById(Long id) {
-        User user = userRepository.findById(id)
+    public User getUser(Long id) {
+        return userRepository.findById(id)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, id.toString())));
+    }
 
-        Long adminId = currentAdminId();
-        if (adminId != null) {
-            auditLogService.logAction(adminId, RoleType.ADMIN, "USER_DELETED",
-                    "Deleted user id=" + id + " email=" + user.getEmail());
-        }
+    @Override
+    public Optional<User> findUser(Long id) {
+        return userRepository.findById(id);
+    }
 
-        // Tokens
+    @Override
+    public void deleteForUser(Long userId) {
+        User user = userRepository.getReferenceById(userId);
         refreshTokenRepository.deleteAllByUser(user);
         verificationTokenRepository.deleteAllByUser(user);
-
-        // Corporate requests
-        corporateUpdateRequestRepository.deleteAllByUser(user);
-
-        // Reviews
-        reviewRepository.deleteAllByUserId(id);
-
-        // Payments & Shipments (reference orders — must go before orders)
-        paymentRepository.deleteAllByUserId(id);
-        shipmentRepository.deleteAllByUserId(id);
-
-        // Order items → sub-orders → parent orders
-        orderRepository.deleteOrderItemsByUserId(id);
-        orderRepository.deleteSubOrdersByUserId(id);
-        orderRepository.deleteAllByUserId(id);
-
-        // Addresses (after orders, since orders hold address FK)
-        addressRepository.deleteAllByUserId(id);
-
-        // User — cascades Store, Cart, CustomerProfile
+        addressRepository.deleteAllByUserId(userId);
         userRepository.delete(user);
     }
 }

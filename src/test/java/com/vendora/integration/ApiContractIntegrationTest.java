@@ -365,11 +365,13 @@ class ApiContractIntegrationTest extends BaseIntegrationTest {
         answered.setAnswerText("Yes");
         answered.setAnsweredBy(f.sellerA());
         answered.setAnsweredAt(LocalDateTime.now());
+        answered.setCreatedAt(LocalDateTime.now().minusMinutes(5));
         questionRepository.save(answered);
         ProductQuestion open = new ProductQuestion();
         open.setProduct(f.productA());
         open.setAskedBy(f.buyer());
         open.setQuestionText("Which colours?");
+        open.setCreatedAt(LocalDateTime.now());
         questionRepository.save(open);
         assertContract("question-product-list", get("/api/questions/product/" + f.productA().getId() + "?pageNumber=0&pageSize=10", null));
         assertContract("question-store-list", get("/api/questions/store/" + f.storeA().getId() + "?pageNumber=0&pageSize=10", f.sellerA()));

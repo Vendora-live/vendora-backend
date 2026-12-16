@@ -18,7 +18,6 @@ import com.vendora.coupon.internal.CouponRepository;
 import com.vendora.coupon.internal.CouponUsageRepository;
 import com.vendora.checkout.internal.UnpaidOrderExpiry;
 import com.vendora.cart.ICartService;
-import com.vendora.coupon.ICouponService;
 import com.vendora.order.IOrderService;
 import com.vendora.payment.IPaymentService;
 import com.stripe.model.PaymentIntent;
@@ -40,7 +39,6 @@ import static org.mockito.Mockito.*;
 class CouponReservationIntegrationTest extends BaseIntegrationTest {
 
     @Autowired ICartService cartService;
-    @Autowired ICouponService couponService;
     @Autowired IOrderService orderService;
     @Autowired IPaymentService paymentService;
     @Autowired CouponRepository couponRepository;
@@ -71,7 +69,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         item.setProductId(product.getId());
         item.setQuantity(2);
         cartService.addItemToCart(buyer.getId(), item);
-        couponService.applyCouponToCart(buyer.getId(), coupon.getCode());
+        cartService.applyCouponToCart(buyer.getId(), coupon.getCode());
         return buyer;
     }
 
@@ -127,7 +125,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         item.setProductId(product.getId());
         item.setQuantity(1);
         cartService.addItemToCart(buyer.getId(), item);
-        couponService.applyCouponToCart(buyer.getId(), coupon.getCode());
+        cartService.applyCouponToCart(buyer.getId(), coupon.getCode());
     }
 
     @Test

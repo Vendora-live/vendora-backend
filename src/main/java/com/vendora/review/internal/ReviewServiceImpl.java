@@ -5,15 +5,15 @@ import com.vendora.review.dto.DtoReview;
 import com.vendora.catalog.domain.Product;
 import com.vendora.review.domain.Review;
 import com.vendora.account.domain.User;
-import com.vendora.order.domain.OrderStatus;
 import com.vendora.review.domain.Sentiment;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.UserRepository;
-import com.vendora.catalog.internal.ProductRepository;
-import com.vendora.order.internal.OrderRepository;
+import com.vendora.account.IUserService;
+import com.vendora.catalog.IProductService;
+import com.vendora.order.IOrderService;
 import com.vendora.review.IReviewService;
+import com.vendora.store.IStoreService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
@@ -31,9 +31,10 @@ import java.util.List;
 public class ReviewServiceImpl implements IReviewService {
 
     private final ReviewRepository reviewRepository;
-    private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
-    private final UserRepository userRepository;
+    private final IOrderService orderService;
+    private final IProductService productService;
+    private final IUserService userService;
+    private final IStoreService storeService;
     private final ReviewMapper reviewMapper;
 
     @Override
@@ -43,21 +44,15 @@ public class ReviewServiceImpl implements IReviewService {
             throw new BaseException(new ErrorMessage(MessageType.USER_ALREADY_REVIEWED_PRODUCT, request.getProductId().toString()));
         }
 
-        boolean canReview = orderRepository.hasUserPurchasedAndReceivedProduct(
-                userId,
-                request.getProductId(),
-                OrderStatus.DELIVERED
-        );
+        boolean canReview = orderService.hasUserReceivedProduct(userId, request.getProductId());
 
         if (!canReview) {
             throw new BaseException(new ErrorMessage(MessageType.CAN_NOT_REVIEW_THIS_PRODUCT, request.getProductId().toString()));
         }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User user = userService.getUser(userId);
 
-        Product product = productRepository.findById(request.getProductId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, request.getProductId().toString())));
+        Product product = productService.getProduct(request.getProductId());
 
         Review review = new Review();
         review.setUser(user);
@@ -135,10 +130,9 @@ public class ReviewServiceImpl implements IReviewService {
 
     @Override
     public RestPageableEntity<DtoReview> findReviewByStoreId(Long storeId, Long userId, RestPageableRequest request) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        userService.getUser(userId);
 
-        if (!user.getStore().getId().equals(storeId)) {
+        if (!storeService.isOwner(storeId, userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not access other corporate persons reviews."));
         }
 
@@ -200,4 +194,8 @@ public class ReviewServiceImpl implements IReviewService {
         return Sentiment.NEGATIVE;
     }
 
+    @Override
+    public void deleteForUser(Long userId) {
+        reviewRepository.deleteAllByUserId(userId);
+    }
 }

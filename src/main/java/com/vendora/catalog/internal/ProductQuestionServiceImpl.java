@@ -7,8 +7,9 @@ import com.vendora.account.domain.User;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.account.IUserService;
 import com.vendora.catalog.IProductQuestionService;
+import com.vendora.store.IStoreService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
@@ -27,7 +28,8 @@ public class ProductQuestionServiceImpl implements IProductQuestionService {
 
     private final ProductQuestionRepository questionRepository;
     private final ProductRepository productRepository;
-    private final UserRepository userRepository;
+    private final IUserService userService;
+    private final IStoreService storeService;
     private final ProductQuestionMapper questionMapper;
 
     @Override
@@ -35,8 +37,7 @@ public class ProductQuestionServiceImpl implements IProductQuestionService {
     public DtoProductQuestion askQuestion(Long productId, String questionText, Long userId) {
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString())));
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User user = userService.getUser(userId);
 
         ProductQuestion question = new ProductQuestion();
         question.setProduct(product);
@@ -61,8 +62,7 @@ public class ProductQuestionServiceImpl implements IProductQuestionService {
             throw new BaseException(new ErrorMessage(MessageType.QUESTION_ALREADY_ANSWERED, questionId.toString()));
         }
 
-        User answerer = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User answerer = userService.getUser(userId);
 
         question.setAnswerText(answerText);
         question.setAnsweredBy(answerer);
@@ -97,10 +97,14 @@ public class ProductQuestionServiceImpl implements IProductQuestionService {
         return PagerUtil.toPageableResponse(page, dtos);
     }
 
+    @Override
+    public long countUnansweredByStoreId(Long storeId) {
+        return questionRepository.countByProductStoreIdAndAnswerTextIsNull(storeId);
+    }
+
     private void verifyStoreOwnership(Long storeId, Long userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
-        if (user.getStore() == null || !user.getStore().getId().equals(storeId)) {
+        userService.getUser(userId);
+        if (!storeService.isOwner(storeId, userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, null));
         }
     }

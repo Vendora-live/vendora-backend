@@ -9,9 +9,10 @@ import com.vendora.order.domain.OrderStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.order.IOrderService;
+import com.vendora.account.IUserService;
 import com.vendora.insight.IAnalyticsService;
+import com.vendora.store.IStoreService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -26,20 +27,20 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AnalyticsServiceImpl implements IAnalyticsService {
 
-    private final OrderRepository orderRepository;
-    private final UserRepository userRepository;
+    private final IOrderService orderService;
+    private final IUserService userService;
+    private final IStoreService storeService;
 
     @Override
     public DtoCustomerAnalytics getStoreCustomerAnalytics(Long storeId, Long authenticatedUserId) {
-        User currentUser = userRepository.findById(authenticatedUserId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, authenticatedUserId.toString())));
+        User currentUser = userService.getUser(authenticatedUserId);
 
         if (!currentUser.getRoleType().name().equals("ADMIN") &&
-                (currentUser.getStore() == null || !currentUser.getStore().getId().equals(storeId))) {
+                !storeService.isOwner(storeId, authenticatedUserId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can only view analytics for your own store."));
         }
 
-        List<Order> storeOrders = orderRepository.findAllByStoreId(storeId).stream()
+        List<Order> storeOrders = orderService.findAllByStoreId(storeId).stream()
                 .filter(o -> o.getStatus() != OrderStatus.CANCELLED)
                 .toList();
 

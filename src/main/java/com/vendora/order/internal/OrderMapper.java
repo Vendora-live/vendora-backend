@@ -5,18 +5,13 @@ import com.vendora.order.dto.DtoOrderItem;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
 import com.vendora.account.ReviewerName;
-import com.vendora.catalog.internal.ProductMapper;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 
 @Component
-@RequiredArgsConstructor
 public class OrderMapper {
-
-    private final ProductMapper productMapper;
 
     public DtoOrder toDto(Order order) {
         if (order == null) return null;
@@ -62,7 +57,7 @@ public class OrderMapper {
         dto.setPrice(oi.getPrice());
         dto.setProductId(oi.getProduct().getId());
         dto.setProductName(oi.getProduct().getName());
-        dto.setProductImageUrl(productMapper.getPrimaryImageUrl(oi.getProduct()));
+        dto.setProductImageUrl(oi.getProduct().primaryImageUrl());
         return dto;
     }
 }

@@ -13,6 +13,10 @@ public interface StoreRepository extends JpaRepository<Store, Long> {
 
     Optional<Store> findByIdAndOwnerId(Long id, Long ownerId);
 
+    Optional<Store> findByOwnerId(Long ownerId);
+
+    boolean existsByIdAndOwnerId(Long id, Long ownerId);
+
     boolean existsByOwnerId(Long ownerId);
 
     Page<Store> findAllByOwnerId(Long ownerId, Pageable pageable);

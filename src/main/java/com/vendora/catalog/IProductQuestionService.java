@@ -15,4 +15,6 @@ public interface IProductQuestionService {
     RestPageableEntity<DtoProductQuestion> getStoreQuestions(Long storeId, Long userId, RestPageableRequest request);
 
     RestPageableEntity<DtoProductQuestion> getPendingStoreQuestions(Long storeId, Long userId, RestPageableRequest request);
+
+    long countUnansweredByStoreId(Long storeId);
 }

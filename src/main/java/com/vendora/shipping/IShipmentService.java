@@ -24,4 +24,6 @@ public interface IShipmentService {
     DtoShipment findShipmentById(Long id, Long userId);
 
     DtoShipment findShipmentByOrderId(Long orderId, Long userId);
+
+    void deleteForUser(Long userId);
 }

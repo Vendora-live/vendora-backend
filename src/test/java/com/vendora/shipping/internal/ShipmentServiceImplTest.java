@@ -5,8 +5,8 @@ import com.vendora.shipping.domain.Shipment;
 import com.vendora.account.domain.User;
 import com.vendora.order.domain.OrderStatus;
 import com.vendora.shipping.domain.ShipmentStatus;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.order.IOrderService;
+import com.vendora.account.IUserService;
 import com.vendora.notification.IEmailService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,8 +25,8 @@ import static org.mockito.Mockito.when;
 class ShipmentServiceImplTest {
 
     @Mock ShipmentRepository shipmentRepository;
-    @Mock OrderRepository orderRepository;
-    @Mock UserRepository userRepository;
+    @Mock IOrderService orderService;
+    @Mock IUserService userService;
     @Mock IEmailService emailService;
     @Mock ShipmentMapper shipmentMapper;
 

@@ -1,5 +1,6 @@
 package com.vendora.account.security;
 
+import com.vendora.account.StoreIdLookup;
 import com.vendora.account.dto.DtoAuthResponse;
 import com.vendora.account.domain.RefreshToken;
 import com.vendora.account.domain.User;
@@ -31,6 +32,7 @@ public class AuthCookieWriter {
 
     private final JwtService jwtService;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final StoreIdLookup storeIdLookup;
 
     @Value("${app.mail.base-url:http://localhost:4200}")
     private String frontendUrl;
@@ -56,8 +58,8 @@ public class AuthCookieWriter {
         refreshTokenRepository.save(refreshToken);
 
         boolean secure = frontendUrl.startsWith("https");
-        Long storeId = user.getRoleType() == RoleType.CORPORATE && user.getStore() != null
-                ? user.getStore().getId() : null;
+        Long storeId = user.getRoleType() == RoleType.CORPORATE
+                ? storeIdLookup.findStoreId(user.getId()).orElse(null) : null;
         write(response, access(jwtService.generateAccessToken(user), secure, "Lax"));
         write(response, refresh(refreshToken.getToken(), secure, "Lax"));
         write(response, meta(user.getId(), user.getEmail(), user.getRoleType(), user.getPreferredTheme(),

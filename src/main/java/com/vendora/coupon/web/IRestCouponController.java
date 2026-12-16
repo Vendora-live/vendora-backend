@@ -1,8 +1,6 @@
 package com.vendora.coupon.web;
 
-import com.vendora.coupon.dto.DtoApplyCouponRequest;
 import com.vendora.coupon.dto.DtoCreateCouponRequest;
-import com.vendora.cart.dto.DtoCart;
 import com.vendora.coupon.dto.DtoCouponResponse;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
@@ -16,8 +14,4 @@ public interface IRestCouponController {
     RootEntity<RestPageableEntity<DtoCouponResponse>> getMyCoupons(UserDetails userDetails, RestPageableRequest request);
 
     RootEntity<Void> deleteCoupon(UserDetails userDetails, Long couponId);
-
-    RootEntity<DtoCart> applyCoupon(UserDetails userDetails, DtoApplyCouponRequest request);
-
-    RootEntity<DtoCart> removeCoupon(UserDetails userDetails);
 }

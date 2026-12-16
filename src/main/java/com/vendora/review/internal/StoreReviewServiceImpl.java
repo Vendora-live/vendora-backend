@@ -6,13 +6,12 @@ import com.vendora.review.dto.DtoStoreScore;
 import com.vendora.store.domain.Store;
 import com.vendora.review.domain.StoreReview;
 import com.vendora.account.domain.User;
-import com.vendora.order.domain.OrderStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.store.internal.StoreRepository;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.order.IOrderService;
+import com.vendora.store.IStoreService;
+import com.vendora.account.IUserService;
 import com.vendora.review.IStoreReviewService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
@@ -30,9 +29,9 @@ import java.util.List;
 public class StoreReviewServiceImpl implements IStoreReviewService {
 
     private final StoreReviewRepository storeReviewRepository;
-    private final OrderRepository orderRepository;
-    private final StoreRepository storeRepository;
-    private final UserRepository userRepository;
+    private final IOrderService orderService;
+    private final IStoreService storeService;
+    private final IUserService userService;
     private final StoreReviewMapper storeReviewMapper;
 
     @Override
@@ -42,16 +41,14 @@ public class StoreReviewServiceImpl implements IStoreReviewService {
             throw new BaseException(new ErrorMessage(MessageType.STORE_ALREADY_REVIEWED, request.getStoreId().toString()));
         }
 
-        boolean canReview = orderRepository.hasUserReceivedOrderFromStore(userId, request.getStoreId(), OrderStatus.DELIVERED);
+        boolean canReview = orderService.hasUserReceivedOrderFromStore(userId, request.getStoreId());
         if (!canReview) {
             throw new BaseException(new ErrorMessage(MessageType.CAN_NOT_REVIEW_THIS_STORE, request.getStoreId().toString()));
         }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User user = userService.getUser(userId);
 
-        Store store = storeRepository.findById(request.getStoreId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, request.getStoreId().toString())));
+        Store store = storeService.getStore(request.getStoreId());
 
         StoreReview review = new StoreReview();
         review.setUser(user);
@@ -78,8 +75,7 @@ public class StoreReviewServiceImpl implements IStoreReviewService {
 
     @Override
     public DtoStoreScore getStoreScore(Long storeId) {
-        storeRepository.findById(storeId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, storeId.toString())));
+        storeService.getStore(storeId);
 
         Double delivery = storeReviewRepository.getAverageDeliveryRating(storeId);
         Double communication = storeReviewRepository.getAverageCommunicationRating(storeId);

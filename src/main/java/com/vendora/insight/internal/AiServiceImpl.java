@@ -4,6 +4,8 @@ import com.vendora.insight.dto.DtoAiRequest;
 import com.vendora.account.domain.User;
 import com.vendora.account.domain.RoleType;
 import com.vendora.insight.IAiService;
+import com.vendora.store.IStoreService;
+import com.vendora.store.domain.Store;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -17,12 +19,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class AiServiceImpl implements IAiService {
 
     private final RestTemplate restTemplate;
+    private final IStoreService storeService;
 
     @Value("${ai.agent.url}")
     private String agentUrl;
@@ -36,10 +40,11 @@ public class AiServiceImpl implements IAiService {
     @Override
     public Map<String, Object> askAiCorporate(DtoAiRequest request, Authentication authentication) {
         User currentUser = (User) authentication.getPrincipal();
-        if (currentUser.getStore() == null) {
+        Optional<Store> store = storeService.findByOwnerId(currentUser.getId());
+        if (store.isEmpty()) {
             return Map.of("answer", "No store found associated with your account. Please contact support.");
         }
-        Long storeId = currentUser.getStore().getId();
+        Long storeId = store.get().getId();
         return sendRequestToAgent(request.getQuestion(), RoleType.CORPORATE.toString(), currentUser.getId(), storeId, request.getConversationHistory());
     }
 

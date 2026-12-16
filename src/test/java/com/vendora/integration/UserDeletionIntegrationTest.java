@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Characterization tests: what DELETE /api/users/{id} (the only user-deletion path, ADMIN only,
- * UserServiceImpl.deleteUserById) does today, including the parts that look like bugs.
+ * UserDeletionServiceImpl.deleteUser) does today, including the parts that look like bugs.
  */
 class UserDeletionIntegrationTest extends BaseIntegrationTest {
 

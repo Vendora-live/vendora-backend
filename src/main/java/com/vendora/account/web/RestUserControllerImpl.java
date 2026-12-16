@@ -62,13 +62,6 @@ public class RestUserControllerImpl extends RestBaseController implements IRestU
         return ok(userService.updateUserById(id, input));
     }
 
-    @DeleteMapping("/{id}")
-    @Override
-    public RootEntity<Void> deleteUserById(@PathVariable Long id) {
-        userService.deleteUserById(id);
-        return ok();
-    }
-
     @PatchMapping("/me/preferences")
     @Override
     public RootEntity<Void> updateMyPreferences(@RequestBody DtoPreferencesRequest request) {

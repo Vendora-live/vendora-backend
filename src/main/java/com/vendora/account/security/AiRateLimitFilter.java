@@ -1,4 +1,4 @@
-package com.vendora.insight.internal;
+package com.vendora.account.security;
 
 import com.vendora.account.domain.User;
 import jakarta.servlet.FilterChain;

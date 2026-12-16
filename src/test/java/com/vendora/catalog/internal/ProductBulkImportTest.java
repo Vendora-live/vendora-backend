@@ -5,8 +5,8 @@ import com.vendora.catalog.domain.Product;
 import com.vendora.store.domain.Store;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.review.internal.ReviewRepository;
-import com.vendora.store.internal.StoreRepository;
+import com.vendora.catalog.ProductRatingLookup;
+import com.vendora.store.IStoreService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,18 +32,18 @@ class ProductBulkImportTest {
     private static final String HEADER = "name,sku,description,unitPrice,stockQuantity,categoryId";
 
     @Mock ProductRepository productRepository;
-    @Mock StoreRepository storeRepository;
+    @Mock IStoreService storeService;
     @Mock CategoryRepository categoryRepository;
     @Mock ProductImageRepository productImageRepository;
     @Mock IFileStorageService fileStorageService;
     @Mock ProductMapper productMapper;
-    @Mock ReviewRepository reviewRepository;
+    @Mock ProductRatingLookup ratingLookup;
 
     @InjectMocks ProductServiceImpl productService;
 
     @BeforeEach
     void setUp() {
-        when(storeRepository.findByIdAndOwnerId(1L, 2L)).thenReturn(Optional.of(new Store()));
+        when(storeService.findOwnedStore(1L, 2L)).thenReturn(Optional.of(new Store()));
         when(productRepository.existsBySku(any())).thenReturn(false);
         when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
     }

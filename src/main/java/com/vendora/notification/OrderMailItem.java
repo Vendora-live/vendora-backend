@@ -1,7 +1,5 @@
 package com.vendora.notification;
 
-import com.vendora.order.domain.OrderItem;
-
 import java.math.BigDecimal;
 
 /**
@@ -10,9 +8,4 @@ import java.math.BigDecimal;
  * that thread, and a session is not thread-safe.
  */
 public record OrderMailItem(String productName, int quantity, BigDecimal unitPrice) {
-
-    /** Call inside the caller's transaction (reads the product name). */
-    public static OrderMailItem from(OrderItem item) {
-        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
-    }
 }

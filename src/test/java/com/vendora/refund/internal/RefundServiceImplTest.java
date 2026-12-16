@@ -12,14 +12,15 @@ import com.vendora.order.domain.OrderItem;
 import com.vendora.payment.domain.Payment;
 import com.vendora.refund.domain.RefundRequest;
 import com.vendora.store.domain.Store;
+import com.vendora.store.IStoreService;
 import com.vendora.order.domain.OrderStatus;
 import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.refund.domain.RefundRequestStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.UserRepository;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.payment.internal.PaymentRepository;
+import com.vendora.account.IUserService;
+import com.vendora.order.IOrderService;
+import com.vendora.payment.PaymentRecords;
 import com.vendora.catalog.IProductService;
 import com.vendora.notification.SseEmitterService;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,9 +47,10 @@ import static org.mockito.Mockito.*;
 class RefundServiceImplTest {
 
     @Mock RefundRequestRepository refundRequestRepository;
-    @Mock OrderRepository orderRepository;
-    @Mock PaymentRepository paymentRepository;
-    @Mock UserRepository userRepository;
+    @Mock IOrderService orderService;
+    @Mock PaymentRecords paymentRecords;
+    @Mock IUserService userService;
+    @Mock IStoreService storeService;
     @Mock RefundRequestMapper refundRequestMapper;
     @Mock IProductService productService;
     @Mock SseEmitterService sseEmitterService;
@@ -80,7 +82,6 @@ class RefundServiceImplTest {
         store.setId(10L);
         store.setName("Test Store");
         store.setOwner(seller);
-        seller.setStore(store);
 
         masterOrder = new Order();
         masterOrder.setId(100L);
@@ -120,7 +121,8 @@ class RefundServiceImplTest {
         refundRequest.setRefundAmount(new BigDecimal("200.00"));
         refundRequest.setStatus(RefundRequestStatus.PENDING);
 
-        lenient().when(userRepository.findById(seller.getId())).thenReturn(Optional.of(seller));
+        lenient().when(userService.getUser(seller.getId())).thenReturn(seller);
+        lenient().when(storeService.isOwner(store.getId(), seller.getId())).thenReturn(true);
 
         payment = new Payment();
         payment.setId(1L);
@@ -140,8 +142,8 @@ class RefundServiceImplTest {
         request.setOrderItemId(orderItem.getId());
         request.setReason("Defective product");
 
-        when(userRepository.findById(buyer.getId())).thenReturn(Optional.of(buyer));
-        when(orderRepository.findOrderItemByIdAndUserId(orderItem.getId(), buyer.getId()))
+        when(userService.getUser(buyer.getId())).thenReturn(buyer);
+        when(orderService.findOrderItemOfUser(orderItem.getId(), buyer.getId()))
                 .thenReturn(Optional.of(orderItem));
         when(refundRequestRepository.existsByOrderItemIdAndStatusIn(eq(orderItem.getId()), any()))
                 .thenReturn(false);
@@ -162,8 +164,8 @@ class RefundServiceImplTest {
         request.setOrderItemId(orderItem.getId());
         request.setReason("Defective product");
 
-        when(userRepository.findById(buyer.getId())).thenReturn(Optional.of(buyer));
-        when(orderRepository.findOrderItemByIdAndUserId(orderItem.getId(), buyer.getId()))
+        when(userService.getUser(buyer.getId())).thenReturn(buyer);
+        when(orderService.findOrderItemOfUser(orderItem.getId(), buyer.getId()))
                 .thenReturn(Optional.of(orderItem));
 
         assertThrows(BaseException.class, () ->
@@ -180,8 +182,8 @@ class RefundServiceImplTest {
         request.setOrderItemId(orderItem.getId());
         request.setReason("Defective product");
 
-        when(userRepository.findById(buyer.getId())).thenReturn(Optional.of(buyer));
-        when(orderRepository.findOrderItemByIdAndUserId(orderItem.getId(), buyer.getId()))
+        when(userService.getUser(buyer.getId())).thenReturn(buyer);
+        when(orderService.findOrderItemOfUser(orderItem.getId(), buyer.getId()))
                 .thenReturn(Optional.of(orderItem));
 
         assertThrows(BaseException.class, () ->
@@ -196,8 +198,8 @@ class RefundServiceImplTest {
         request.setOrderItemId(orderItem.getId());
         request.setReason("Defective product");
 
-        when(userRepository.findById(buyer.getId())).thenReturn(Optional.of(buyer));
-        when(orderRepository.findOrderItemByIdAndUserId(orderItem.getId(), buyer.getId()))
+        when(userService.getUser(buyer.getId())).thenReturn(buyer);
+        when(orderService.findOrderItemOfUser(orderItem.getId(), buyer.getId()))
                 .thenReturn(Optional.of(orderItem));
 
         assertThrows(BaseException.class, () ->
@@ -210,8 +212,8 @@ class RefundServiceImplTest {
         request.setOrderItemId(orderItem.getId());
         request.setReason("Defective product");
 
-        when(userRepository.findById(buyer.getId())).thenReturn(Optional.of(buyer));
-        when(orderRepository.findOrderItemByIdAndUserId(orderItem.getId(), buyer.getId()))
+        when(userService.getUser(buyer.getId())).thenReturn(buyer);
+        when(orderService.findOrderItemOfUser(orderItem.getId(), buyer.getId()))
                 .thenReturn(Optional.of(orderItem));
         when(refundRequestRepository.existsByOrderItemIdAndStatusIn(eq(orderItem.getId()), any()))
                 .thenReturn(true);
@@ -225,13 +227,12 @@ class RefundServiceImplTest {
     @Test
     void approveRefund_calls_stripe_with_paymentIntentId_not_checkoutSessionId() throws Exception {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
                 .thenReturn(new BigDecimal("200.00"));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
         doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
@@ -254,7 +255,7 @@ class RefundServiceImplTest {
         payment.setPaymentIntentId(null);
 
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
 
         assertThrows(BaseException.class, () ->
                 refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId()));
@@ -263,13 +264,12 @@ class RefundServiceImplTest {
     @Test
     void approveRefund_sets_refundRequest_status_to_REFUNDED() throws Exception {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
                 .thenReturn(new BigDecimal("200.00"));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
         doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
@@ -287,13 +287,12 @@ class RefundServiceImplTest {
     @Test
     void approveRefund_sends_sse_notification_to_buyer() throws Exception {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
                 .thenReturn(new BigDecimal("200.00"));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
 
@@ -318,8 +317,8 @@ class RefundServiceImplTest {
         otherStore.setId(11L);
         User attacker = new User();
         attacker.setId(3L);
-        attacker.setStore(otherStore);
-        when(userRepository.findById(attacker.getId())).thenReturn(Optional.of(attacker));
+        lenient().when(storeService.isOwner(otherStore.getId(), attacker.getId())).thenReturn(true);
+        when(userService.getUser(attacker.getId())).thenReturn(attacker);
 
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             BaseException ex = assertThrows(BaseException.class, () ->
@@ -335,7 +334,7 @@ class RefundServiceImplTest {
     void approveRefund_throws_STORE_OWNER_MISMATCH_when_caller_has_no_store() {
         User noStore = new User();
         noStore.setId(4L);
-        when(userRepository.findById(noStore.getId())).thenReturn(Optional.of(noStore));
+        when(userService.getUser(noStore.getId())).thenReturn(noStore);
 
         BaseException ex = assertThrows(BaseException.class, () ->
                 refundService.approveRefund(refundRequest.getId(), store.getId(), noStore.getId()));
@@ -348,8 +347,8 @@ class RefundServiceImplTest {
         otherStore.setId(11L);
         User attacker = new User();
         attacker.setId(3L);
-        attacker.setStore(otherStore);
-        when(userRepository.findById(attacker.getId())).thenReturn(Optional.of(attacker));
+        lenient().when(storeService.isOwner(otherStore.getId(), attacker.getId())).thenReturn(true);
+        when(userService.getUser(attacker.getId())).thenReturn(attacker);
         DtoRejectRefundRequest request = new DtoRejectRefundRequest();
         request.setRejectionReason("nope");
 
@@ -403,13 +402,12 @@ class RefundServiceImplTest {
     @Test
     void approveRefund_sets_subOrder_REFUNDED_when_all_items_refunded() throws Exception {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
-        when(paymentRepository.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
                 .thenReturn(new BigDecimal("200.00"));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(paymentRepository.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
         doNothing().when(sseEmitterService).sendToUser(any(), any(), any());

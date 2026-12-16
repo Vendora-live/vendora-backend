@@ -4,8 +4,8 @@ import com.vendora.catalog.dto.DtoProductRequest;
 import com.vendora.catalog.domain.Product;
 import com.vendora.store.domain.Store;
 import com.vendora.account.domain.User;
-import com.vendora.review.internal.ReviewRepository;
-import com.vendora.store.internal.StoreRepository;
+import com.vendora.catalog.ProductRatingLookup;
+import com.vendora.store.IStoreService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,12 +23,12 @@ import static org.mockito.Mockito.when;
 class ProductServiceImplTest {
 
     @Mock ProductRepository productRepository;
-    @Mock StoreRepository storeRepository;
+    @Mock IStoreService storeService;
     @Mock CategoryRepository categoryRepository;
     @Mock ProductImageRepository productImageRepository;
     @Mock IFileStorageService fileStorageService;
     @Mock ProductMapper productMapper;
-    @Mock ReviewRepository reviewRepository;
+    @Mock ProductRatingLookup ratingLookup;
 
     @InjectMocks ProductServiceImpl productService;
 

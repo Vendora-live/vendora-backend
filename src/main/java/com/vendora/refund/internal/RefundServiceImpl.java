@@ -19,10 +19,11 @@ import com.vendora.refund.domain.RefundRequestStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.UserRepository;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.payment.internal.PaymentRepository;
+import com.vendora.account.IUserService;
+import com.vendora.order.IOrderService;
+import com.vendora.payment.PaymentRecords;
 import com.vendora.catalog.IProductService;
+import com.vendora.store.IStoreService;
 import com.vendora.refund.IRefundService;
 import com.vendora.notification.SseEmitterService;
 import com.vendora.shared.utils.PagerUtil;
@@ -44,9 +45,10 @@ import java.util.List;
 public class RefundServiceImpl implements IRefundService {
 
     private final RefundRequestRepository refundRequestRepository;
-    private final OrderRepository orderRepository;
-    private final PaymentRepository paymentRepository;
-    private final UserRepository userRepository;
+    private final IOrderService orderService;
+    private final PaymentRecords paymentRecords;
+    private final IUserService userService;
+    private final IStoreService storeService;
     private final RefundRequestMapper refundRequestMapper;
     private final IProductService productService;
     private final SseEmitterService sseEmitterService;
@@ -59,10 +61,9 @@ public class RefundServiceImpl implements IRefundService {
     @Override
     @Transactional
     public DtoRefundResponse createRefundRequest(DtoRefundRequest request, Long userId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User user = userService.getUser(userId);
 
-        OrderItem orderItem = orderRepository.findOrderItemByIdAndUserId(request.getOrderItemId(), userId)
+        OrderItem orderItem = orderService.findOrderItemOfUser(request.getOrderItemId(), userId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.REFUND_NOT_ITEM_OWNER, request.getOrderItemId().toString())));
 
         Order subOrder = orderItem.getOrder();
@@ -107,10 +108,9 @@ public class RefundServiceImpl implements IRefundService {
 
     @Override
     public RestPageableEntity<DtoRefundResponse> getRefundRequestsByStore(Long storeId, Long userId, RestPageableRequest request) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        userService.getUser(userId);
 
-        if (!user.getStore().getId().equals(storeId)) {
+        if (!storeService.isOwner(storeId, userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, null));
         }
 
@@ -126,7 +126,7 @@ public class RefundServiceImpl implements IRefundService {
 
         Order masterOrder = refundRequest.getSubOrder().getParentOrder();
 
-        Payment payment = paymentRepository.findByOrderId(masterOrder.getId())
+        Payment payment = paymentRecords.findByOrderId(masterOrder.getId())
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND, masterOrder.getId().toString())));
 
         if (payment.getPaymentIntentId() == null) {
@@ -184,11 +184,15 @@ public class RefundServiceImpl implements IRefundService {
         return PagerUtil.toPageableResponse(page, page.getContent().stream().map(refundRequestMapper::toDto).toList());
     }
 
-    private RefundRequest getVerifiedRefundRequest(Long refundId, Long storeId, Long userId) {
-        User caller = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+    @Override
+    public long countByStoreIdAndStatus(Long storeId, RefundRequestStatus status) {
+        return refundRequestRepository.countByStoreIdAndStatus(storeId, status);
+    }
 
-        if (caller.getStore() == null || !caller.getStore().getId().equals(storeId)) {
+    private RefundRequest getVerifiedRefundRequest(Long refundId, Long storeId, Long userId) {
+        userService.getUser(userId);
+
+        if (!storeService.isOwner(storeId, userId)) {
             throw new BaseException(new ErrorMessage(MessageType.STORE_OWNER_MISMATCH, storeId.toString()));
         }
 
@@ -213,7 +217,6 @@ public class RefundServiceImpl implements IRefundService {
         if (refundedItems == 0) return;
 
         subOrder.setStatus(refundedItems >= totalItems ? OrderStatus.REFUNDED : OrderStatus.PARTIALLY_REFUNDED);
-        orderRepository.save(subOrder);
 
         if (subOrder.getParentOrder() != null) {
             updateMasterOrderStatus(subOrder.getParentOrder());
@@ -231,7 +234,6 @@ public class RefundServiceImpl implements IRefundService {
         boolean allSame = activeStatuses.stream().allMatch(s -> s == activeStatuses.get(0));
         if (allSame) {
             masterOrder.setStatus(activeStatuses.get(0));
-            orderRepository.save(masterOrder);
             return;
         }
 
@@ -249,8 +251,6 @@ public class RefundServiceImpl implements IRefundService {
         } else {
             masterOrder.setStatus(OrderStatus.PENDING);
         }
-
-        orderRepository.save(masterOrder);
     }
 
     private void updatePaymentRefundStatus(Payment payment, Order masterOrder) {
@@ -261,6 +261,6 @@ public class RefundServiceImpl implements IRefundService {
         } else {
             payment.setStatus(PaymentStatus.PARTIALLY_REFUNDED);
         }
-        paymentRepository.save(payment);
+        paymentRecords.save(payment);
     }
 }

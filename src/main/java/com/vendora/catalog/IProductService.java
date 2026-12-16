@@ -1,5 +1,6 @@
 package com.vendora.catalog;
 
+import com.vendora.catalog.domain.Product;
 import com.vendora.catalog.dto.DtoProductRequest;
 import com.vendora.catalog.dto.DtoBulkImportResponse;
 import com.vendora.catalog.dto.DtoProduct;
@@ -25,6 +26,11 @@ public interface IProductService {
     void deleteProductById(Long id, Long authenticatedUserId);
 
     RestPageableEntity<DtoProduct> findAllByStoreId(Long storeId, RestPageableRequest request);
+
+    long countByStoreIdAndStockAtMost(Long storeId, int maxStock);
+
+    /** The product, or PRODUCT_NOT_FOUND. */
+    Product getProduct(Long id);
 
     void reduceStock(Long productId, int quantity);
 

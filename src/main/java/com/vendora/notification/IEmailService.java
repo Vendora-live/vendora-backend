@@ -7,10 +7,6 @@ import java.util.List;
 
 public interface IEmailService {
 
-    // --- AUTH ---
-    void sendVerificationEmail(String toEmail, String token, String lang);
-    void sendPasswordResetEmail(String toEmail, String token, String lang);
-    void sendWelcomeEmail(String toEmail, String lang);
 
     // --- Order ---
     void sendOrderConfirmationEmail(String toEmail, String orderNumber, BigDecimal totalAmount, List<OrderMailItem> items, String lang);

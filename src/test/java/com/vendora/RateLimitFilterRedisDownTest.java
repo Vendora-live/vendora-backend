@@ -2,7 +2,7 @@ package com.vendora;
 
 import com.vendora.account.domain.User;
 import com.vendora.account.security.AuthRateLimitFilter;
-import com.vendora.insight.internal.AiRateLimitFilter;
+import com.vendora.account.security.AiRateLimitFilter;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

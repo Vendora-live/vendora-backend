@@ -12,8 +12,8 @@ import com.vendora.shipping.domain.ShipmentStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.order.IOrderService;
+import com.vendora.account.IUserService;
 import com.vendora.notification.IEmailService;
 import com.vendora.shipping.IShipmentService;
 import com.vendora.shared.utils.PagerUtil;
@@ -34,16 +34,15 @@ import java.util.*;
 public class ShipmentServiceImpl implements IShipmentService {
 
     private final ShipmentRepository shipmentRepository;
-    private final OrderRepository orderRepository;
-    private final UserRepository userRepository;
+    private final IOrderService orderService;
+    private final IUserService userService;
     private final IEmailService emailService;
     private final ShipmentMapper shipmentMapper;
 
     @Override
     @Transactional
     public DtoShipment initiateShipment(DtoShipmentRequest request, Long userId) {
-        Order childOrder = orderRepository.findById(request.getChildOrderId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, request.getChildOrderId().toString())));
+        Order childOrder = orderService.findEntityOrderById(request.getChildOrderId());
 
         if (!childOrder.getStore().getOwner().getId().equals(userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can only ship orders belonging to your own store."));
@@ -70,7 +69,6 @@ public class ShipmentServiceImpl implements IShipmentService {
         shipment.setEstimatedDeliveryDate(LocalDateTime.now().plusDays(3));
 
         childOrder.setStatus(OrderStatus.SHIPPED);
-        orderRepository.save(childOrder);
 
         updateMasterStatus(childOrder.getParentOrder());
 
@@ -102,7 +100,6 @@ public class ShipmentServiceImpl implements IShipmentService {
                 childOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
             }
 
-            orderRepository.save(childOrder);
             updateMasterStatus(childOrder.getParentOrder());
         }
 
@@ -140,7 +137,6 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         if (!hasOtherActiveShipments) {
             childOrder.setStatus(OrderStatus.PAID);
-            orderRepository.save(childOrder);
             updateMasterStatus(childOrder.getParentOrder());
         }
 
@@ -204,8 +200,7 @@ public class ShipmentServiceImpl implements IShipmentService {
     }
 
     private void verifyShipmentAccess(Order order, Long userId) {
-        User currentUser = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User currentUser = userService.getUser(userId);
 
         boolean isAdmin = currentUser.getRoleType() == RoleType.ADMIN;
         boolean isBuyer = order.getUser().getId().equals(userId);
@@ -236,7 +231,10 @@ public class ShipmentServiceImpl implements IShipmentService {
         } else if (anyShipped) {
             masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
         }
+    }
 
-        orderRepository.save(masterOrder);
+    @Override
+    public void deleteForUser(Long userId) {
+        shipmentRepository.deleteAllByUserId(userId);
     }
 }

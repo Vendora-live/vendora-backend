@@ -3,9 +3,7 @@ package com.vendora.store.web;
 import com.vendora.shared.web.RestBaseController;
 import com.vendora.store.dto.DtoStoreRequest;
 import com.vendora.store.dto.DtoStore;
-import com.vendora.insight.dto.DtoStoreSummary;
 import com.vendora.store.IStoreService;
-import com.vendora.insight.IStoreSummaryService;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.shared.utils.RootEntity;
@@ -22,7 +20,6 @@ import org.springframework.web.bind.annotation.*;
 public class RestStoreControllerImpl extends RestBaseController implements IRestStoreController {
 
     private final IStoreService storeService;
-    private final IStoreSummaryService storeSummaryService;
 
     @PostMapping()
     @PreAuthorize("hasRole('CORPORATE')")
@@ -46,7 +43,7 @@ public class RestStoreControllerImpl extends RestBaseController implements IRest
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @securityService.isStoreOwner(authentication, #id)")
+    @PreAuthorize("hasRole('ADMIN') or @storeSecurity.isStoreOwner(authentication, #id)")
     @Override
     public RootEntity<DtoStore> updateStoreById(@PathVariable Long id, @RequestBody DtoStoreRequest input, @AuthenticationPrincipal UserDetails userDetails) {
         Long userId = ((User) userDetails).getId();
@@ -70,12 +67,5 @@ public class RestStoreControllerImpl extends RestBaseController implements IRest
     public RootEntity<RestPageableEntity<DtoStore>> findMyStores(@AuthenticationPrincipal UserDetails userDetails, @ModelAttribute RestPageableRequest request) {
         Long userId = ((User) userDetails).getId();
         return ok(storeService.findMyStores(userId, request));
-    }
-
-    @GetMapping("/{id}/summary")
-    @PreAuthorize("hasRole('CORPORATE') and @securityService.isStoreOwner(authentication, #id)")
-    @Override
-    public RootEntity<DtoStoreSummary> getStoreSummary(@PathVariable Long id) {
-        return ok(storeSummaryService.getSummary(id));
     }
 }

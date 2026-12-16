@@ -1,9 +1,7 @@
 package com.vendora.coupon.web;
 
 import com.vendora.shared.web.RestBaseController;
-import com.vendora.coupon.dto.DtoApplyCouponRequest;
 import com.vendora.coupon.dto.DtoCreateCouponRequest;
-import com.vendora.cart.dto.DtoCart;
 import com.vendora.coupon.dto.DtoCouponResponse;
 import com.vendora.account.domain.User;
 import com.vendora.coupon.ICouponService;
@@ -50,22 +48,6 @@ public class RestCouponControllerImpl extends RestBaseController implements IRes
             @PathVariable Long couponId) {
         couponService.deleteCoupon(couponId, getUserId(userDetails));
         return ok();
-    }
-
-    @PostMapping("/apply")
-    @PreAuthorize("hasRole('INDIVIDUAL')")
-    @Override
-    public RootEntity<DtoCart> applyCoupon(
-            @AuthenticationPrincipal UserDetails userDetails,
-            @RequestBody @Valid DtoApplyCouponRequest request) {
-        return ok(couponService.applyCouponToCart(getUserId(userDetails), request.getCode()));
-    }
-
-    @DeleteMapping("/remove")
-    @PreAuthorize("hasRole('INDIVIDUAL')")
-    @Override
-    public RootEntity<DtoCart> removeCoupon(@AuthenticationPrincipal UserDetails userDetails) {
-        return ok(couponService.removeCouponFromCart(getUserId(userDetails)));
     }
 
     private Long getUserId(UserDetails userDetails) {

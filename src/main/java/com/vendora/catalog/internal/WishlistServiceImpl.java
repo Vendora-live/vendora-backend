@@ -7,7 +7,7 @@ import com.vendora.catalog.domain.Wishlist;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.account.IUserService;
 import com.vendora.catalog.IWishlistService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
@@ -25,15 +25,14 @@ import java.util.List;
 public class WishlistServiceImpl implements IWishlistService {
 
     private final WishlistRepository wishlistRepository;
-    private final UserRepository userRepository;
+    private final IUserService userService;
     private final ProductRepository productRepository;
     private final WishlistMapper wishlistMapper;
 
     @Override
     @Transactional
     public DtoWishlistResponse addToWishlist(Long userId, Long productId) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User user = userService.getUser(userId);
 
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString())));

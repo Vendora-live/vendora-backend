@@ -1,8 +1,8 @@
 package com.vendora.account.security;
 
+import com.vendora.account.StoreIdLookup;
 import com.vendora.account.dto.DtoAuthResponse;
 import com.vendora.account.domain.RefreshToken;
-import com.vendora.store.domain.Store;
 import com.vendora.account.domain.User;
 import com.vendora.account.domain.RoleType;
 import com.vendora.account.internal.RefreshTokenRepository;
@@ -15,6 +15,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,13 +26,16 @@ class AuthCookieWriterTest {
 
     private JwtService jwtService;
     private RefreshTokenRepository refreshTokens;
+    private StoreIdLookup storeIdLookup;
     private AuthCookieWriter writer;
 
     @BeforeEach
     void setUp() {
         jwtService = mock(JwtService.class);
         refreshTokens = mock(RefreshTokenRepository.class);
-        writer = new AuthCookieWriter(jwtService, refreshTokens);
+        storeIdLookup = mock(StoreIdLookup.class);
+        when(storeIdLookup.findStoreId(7L)).thenReturn(Optional.of(42L));
+        writer = new AuthCookieWriter(jwtService, refreshTokens, storeIdLookup);
         ReflectionTestUtils.setField(writer, "frontendUrl", "https://vendora.example");
         ReflectionTestUtils.setField(writer, "cookieDomain", "vendora.example");
     }
@@ -41,9 +45,6 @@ class AuthCookieWriterTest {
         u.setId(7L);
         u.setEmail("c@test.com");
         u.setRoleType(RoleType.CORPORATE);
-        Store s = new Store();
-        s.setId(42L);
-        u.setStore(s);
         return u;
     }
 

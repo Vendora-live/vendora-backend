@@ -1,5 +1,6 @@
 package com.vendora.refund;
 
+import com.vendora.refund.domain.RefundRequestStatus;
 import com.vendora.refund.dto.DtoRefundRequest;
 import com.vendora.refund.dto.DtoRejectRefundRequest;
 import com.vendora.refund.dto.DtoRefundResponse;
@@ -19,4 +20,6 @@ public interface IRefundService {
     DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId, Long userId);
 
     RestPageableEntity<DtoRefundResponse> getAllRefundRequests(RestPageableRequest request);
+
+    long countByStoreIdAndStatus(Long storeId, RefundRequestStatus status);
 }

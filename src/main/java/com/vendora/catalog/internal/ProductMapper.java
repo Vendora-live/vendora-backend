@@ -42,12 +42,4 @@ public class ProductMapper {
 
         return dto;
     }
-
-    public String getPrimaryImageUrl(Product product) {
-        return product.getImages().stream()
-                .filter(ProductImage::isPrimary)
-                .map(ProductImage::getImageUrl)
-                .findFirst()
-                .orElse(product.getImages().isEmpty() ? null : product.getImages().get(0).getImageUrl());
-    }
 }

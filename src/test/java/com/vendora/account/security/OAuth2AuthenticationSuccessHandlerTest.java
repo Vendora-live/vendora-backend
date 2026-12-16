@@ -1,5 +1,6 @@
 package com.vendora.account.security;
 
+import com.vendora.account.StoreIdLookup;
 import com.vendora.account.domain.User;
 import com.vendora.account.domain.RoleType;
 import com.vendora.account.internal.RefreshTokenRepository;
@@ -27,7 +28,7 @@ class OAuth2AuthenticationSuccessHandlerTest {
     void setUp() {
         jwtService = mock(JwtService.class);
         refreshTokens = mock(RefreshTokenRepository.class);
-        AuthCookieWriter writer = new AuthCookieWriter(jwtService, refreshTokens);
+        AuthCookieWriter writer = new AuthCookieWriter(jwtService, refreshTokens, mock(StoreIdLookup.class));
         ReflectionTestUtils.setField(writer, "frontendUrl", "https://vendora.example");
         ReflectionTestUtils.setField(writer, "cookieDomain", "vendora.example");
         handler = new OAuth2AuthenticationSuccessHandler(writer);

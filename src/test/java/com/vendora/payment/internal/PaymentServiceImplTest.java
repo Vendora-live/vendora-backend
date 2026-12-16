@@ -11,7 +11,6 @@ import com.vendora.account.domain.User;
 import com.vendora.order.domain.OrderStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.order.internal.OrderRepository;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.notification.IEmailService;
 import com.vendora.order.IOrderService;
@@ -38,7 +37,6 @@ class PaymentServiceImplTest {
     private static final Long ORDER_ID = 100L;
 
     @Mock PaymentRepository paymentRepository;
-    @Mock OrderRepository orderRepository;
     @Mock IOrderService orderService;
     @Mock IEmailService emailService;
     @Mock PaymentMapper paymentMapper;
@@ -57,7 +55,7 @@ class PaymentServiceImplTest {
         order.setId(ORDER_ID);
         order.setUser(owner);
         order.setStatus(OrderStatus.CANCELLED); // owner path stops before any Stripe call
-        lenient().when(orderRepository.findById(ORDER_ID)).thenReturn(Optional.of(order));
+        lenient().when(orderService.findEntityOrderById(ORDER_ID)).thenReturn(order);
     }
 
     private void assertType(MessageType type, BaseException ex) {

@@ -24,4 +24,6 @@ public interface IReviewService {
     void deleteReview(Long reviewId);
 
     void deleteMyReview(Long reviewId, Long userId);
+
+    void deleteForUser(Long userId);
 }

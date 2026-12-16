@@ -2,11 +2,9 @@ package com.vendora.checkout.internal;
 
 import com.vendora.order.domain.Order;
 import com.vendora.payment.domain.Payment;
-import com.vendora.order.domain.OrderStatus;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.payment.internal.PaymentRepository;
 import com.vendora.order.IOrderService;
 import com.vendora.payment.PaymentReconciler;
+import com.vendora.payment.PaymentRecords;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,8 +23,7 @@ import java.time.LocalDateTime;
 @Slf4j
 public class UnpaidOrderExpiry {
 
-    private final OrderRepository orderRepository;
-    private final PaymentRepository paymentRepository;
+    private final PaymentRecords paymentRecords;
     private final PaymentReconciler paymentReconciler;
     private final IOrderService orderService;
 
@@ -37,9 +34,9 @@ public class UnpaidOrderExpiry {
             initialDelayString = "${app.orders.expiry-initial-delay-ms:120000}")
     public void expireUnpaidOrders() {
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(timeoutMinutes);
-        for (Order order : orderRepository.findByStatusAndParentOrderIsNullAndOrderDateBefore(OrderStatus.PENDING, cutoff)) {
+        for (Order order : orderService.findUnpaidMasterOrdersBefore(cutoff)) {
             try {
-                Payment payment = paymentRepository.findByOrderId(order.getId()).orElse(null);
+                Payment payment = paymentRecords.findByOrderId(order.getId()).orElse(null);
                 if (payment != null && !paymentReconciler.closeIfUnpaid(payment)) continue;
                 if (orderService.expireUnpaidOrder(order.getId())) {
                     log.info("[Order] Order {} not paid within {} min - cancelled", order.getId(), timeoutMinutes);

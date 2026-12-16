@@ -1,6 +1,6 @@
 package com.vendora.shared.utils;
 
-import com.vendora.account.domain.User;
+import com.vendora.shared.AuthenticatedUser;
 import org.springframework.security.core.userdetails.UserDetails;
 
 public class TokenUtil {
@@ -8,6 +8,6 @@ public class TokenUtil {
     private TokenUtil() {}
 
     public static Long getUserIdByToken(UserDetails userDetails) {
-        return ((User) userDetails).getId();
+        return ((AuthenticatedUser) userDetails).getId();
     }
 }

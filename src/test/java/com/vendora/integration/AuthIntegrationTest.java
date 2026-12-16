@@ -24,7 +24,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
         ResponseEntity<String> response = restTemplate.postForEntity("/api/auth/register", req, String.class);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
-        verify(emailService).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer).sendVerificationEmail(any(), any(), any());
     }
 
     @Test

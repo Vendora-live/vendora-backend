@@ -74,6 +74,13 @@ public class AddressServiceImpl implements IAddressService {
     }
 
     @Override
+    public Address getAddress(Long addressId) {
+        return addressRepository.findById(addressId)
+                .orElseThrow(() -> new BaseException(
+                        new ErrorMessage(MessageType.ADDRESS_NOT_FOUND, addressId.toString())));
+    }
+
+    @Override
     public void deleteAddress(Long addressId, Long userId) {
         Address address = addressRepository.findById(addressId)
                 .orElseThrow(() -> new BaseException(

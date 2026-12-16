@@ -9,14 +9,12 @@ import com.vendora.catalog.domain.ProductQuestion;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
 import com.vendora.refund.domain.RefundRequest;
-import com.vendora.catalog.internal.ProductMapper;
 import com.vendora.catalog.internal.ProductQuestionMapper;
 import com.vendora.order.internal.OrderMapper;
 import com.vendora.refund.internal.RefundRequestMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
 class CustomerNameMappersTest {
 
@@ -39,7 +37,7 @@ class CustomerNameMappersTest {
         Order order = new Order();
         order.setUser(user("furkan.demirci@gmail.com"));
 
-        DtoOrder dto = new OrderMapper(mock(ProductMapper.class)).toDto(order);
+        DtoOrder dto = new OrderMapper().toDto(order);
 
         assertEquals("F*** D***", dto.getCustomerName());
         assertFalse(dto.getCustomerName().contains("@"));
@@ -47,7 +45,7 @@ class CustomerNameMappersTest {
 
     @Test
     void order_without_user_has_null_customer_name() {
-        assertNull(new OrderMapper(mock(ProductMapper.class)).toDto(new Order()).getCustomerName());
+        assertNull(new OrderMapper().toDto(new Order()).getCustomerName());
     }
 
     @Test

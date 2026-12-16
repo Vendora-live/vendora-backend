@@ -22,4 +22,6 @@ public interface IPaymentService {
     void handleStripeWebhook(String payload, String sigHeader);
 
     DtoPaymentIntentResponse createPaymentIntent(Long orderId, Long userId);
+
+    void deleteForUser(Long userId);
 }

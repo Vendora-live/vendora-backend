@@ -48,4 +48,13 @@ public class Product extends BaseEntity {
     @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("displayOrder ASC")
     private List<ProductImage> images = new ArrayList<>();
+
+    /** The primary image, else the first one, else null. Not a getter: BeanUtils must not copy it. */
+    public String primaryImageUrl() {
+        return images.stream()
+                .filter(ProductImage::isPrimary)
+                .map(ProductImage::getImageUrl)
+                .findFirst()
+                .orElse(images.isEmpty() ? null : images.get(0).getImageUrl());
+    }
 }

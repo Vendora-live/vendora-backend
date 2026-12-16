@@ -9,9 +9,9 @@ import com.vendora.account.dto.DtoVerifyTotpRequest;
 import com.vendora.account.dto.DtoAuthResponse;
 import com.vendora.account.domain.CustomerProfile;
 import com.vendora.account.domain.RefreshToken;
+import com.vendora.account.UserRegistered;
 import com.vendora.account.domain.User;
 import com.vendora.account.domain.VerificationToken;
-import com.vendora.cart.domain.Cart;
 import com.vendora.account.domain.AuthProvider;
 import com.vendora.account.domain.MembershipType;
 import com.vendora.account.domain.RoleType;
@@ -19,17 +19,17 @@ import com.vendora.account.domain.TokenType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.cart.internal.CartRepository;
 import com.vendora.account.security.JwtService;
 import com.vendora.account.security.OAuthUserProvisioner;
 import com.vendora.account.IAuthService;
-import com.vendora.notification.IEmailService;
+import com.vendora.account.StoreIdLookup;
 import com.vendora.account.ITwoFactorService;
 import com.vendora.account.IVerificationTokenService;
 import io.jsonwebtoken.JwtException;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
@@ -37,7 +37,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
@@ -55,12 +54,13 @@ public class AuthServiceImpl implements IAuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
-    private final IEmailService emailService;
-    private final CartRepository cartRepository;
+    private final AccountMailer accountMailer;
+    private final ApplicationEventPublisher eventPublisher;
     private final CustomerProfileRepository customerProfileRepository;
     private final ITwoFactorService twoFactorService;
     private final GoogleIdTokenService googleIdTokenService;
     private final OAuthUserProvisioner oAuthUserProvisioner;
+    private final StoreIdLookup storeIdLookup;
 
     @Override
     public DtoAuthResponse login(DtoLoginRequest request) {
@@ -142,10 +142,7 @@ public class AuthServiceImpl implements IAuthService {
         }
         customerProfileRepository.save(initializedProfile);
 
-        Cart cart = new Cart();
-        cart.setUser(savedUser);
-        cart.setTotalPrice(BigDecimal.ZERO);
-        cartRepository.save(cart);
+        eventPublisher.publishEvent(new UserRegistered(savedUser.getId()));
 
 
         sendNewVerificationEmail(user);
@@ -165,7 +162,7 @@ public class AuthServiceImpl implements IAuthService {
     private void sendNewVerificationEmail(User user) {
         VerificationToken verificationToken = verificationTokenService
                 .createToken(user, TokenType.EMAIL_VERIFICATION, 24 * 60);
-        emailService.sendVerificationEmail(user.getEmail(), verificationToken.getToken(), user.getPreferredLanguage());
+        accountMailer.sendVerificationEmail(user.getEmail(), verificationToken.getToken(), user.getPreferredLanguage());
     }
 
     /** No rollback on BaseException: the reuse branch revokes every session and then throws. */
@@ -203,8 +200,8 @@ public class AuthServiceImpl implements IAuthService {
 
         User refreshedUser = stored.getUser();
         String newAccessToken = jwtService.generateAccessToken(refreshedUser);
-        Long storeId = refreshedUser.getRoleType() == RoleType.CORPORATE && refreshedUser.getStore() != null
-                ? refreshedUser.getStore().getId() : null;
+        Long storeId = refreshedUser.getRoleType() == RoleType.CORPORATE
+                ? storeIdLookup.findStoreId(refreshedUser.getId()).orElse(null) : null;
         return new DtoAuthResponse(newAccessToken, newRefreshToken.getToken(), refreshedUser.getRoleType(),
                 refreshedUser.getId(), storeId, refreshedUser.getEmail(),
                 refreshedUser.getPreferredTheme(), refreshedUser.getPreferredLanguage());
@@ -232,7 +229,7 @@ public class AuthServiceImpl implements IAuthService {
         User user = verificationToken.getUser();
         user.setActive(true);
         userRepository.save(user);
-        emailService.sendWelcomeEmail(user.getEmail(), user.getPreferredLanguage());
+        accountMailer.sendWelcomeEmail(user.getEmail(), user.getPreferredLanguage());
 
         verificationTokenService.markAsUsed(verificationToken);
     }
@@ -243,7 +240,7 @@ public class AuthServiceImpl implements IAuthService {
                 .ifPresent(user -> {
                     VerificationToken resetToken = verificationTokenService
                             .createToken(user, TokenType.PASSWORD_RESET, 15);
-                    emailService.sendPasswordResetEmail(user.getEmail(), resetToken.getToken(), user.getPreferredLanguage());
+                    accountMailer.sendPasswordResetEmail(user.getEmail(), resetToken.getToken(), user.getPreferredLanguage());
                 });
     }
 
@@ -308,8 +305,8 @@ public class AuthServiceImpl implements IAuthService {
         refreshTokenRepository.save(refreshToken);
 
         String accessToken = jwtService.generateAccessToken(user);
-        Long storeId = user.getRoleType() == RoleType.CORPORATE && user.getStore() != null
-                ? user.getStore().getId() : null;
+        Long storeId = user.getRoleType() == RoleType.CORPORATE
+                ? storeIdLookup.findStoreId(user.getId()).orElse(null) : null;
 
         return new DtoAuthResponse(accessToken, refreshToken.getToken(), user.getRoleType(),
                 user.getId(), storeId, user.getEmail(),

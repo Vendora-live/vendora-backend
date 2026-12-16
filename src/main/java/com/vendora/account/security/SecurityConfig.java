@@ -1,6 +1,5 @@
 package com.vendora.account.security;
 
-import com.vendora.insight.internal.AiRateLimitFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

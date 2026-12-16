@@ -11,24 +11,26 @@ Workspace rules (TDD, git, Karpathy principles): `../CLAUDE.md`. Roadmap: `../PL
 - `vendora-backend/.env` is loaded by spring-dotenv and wins over the root `.env`; stale values there override it silently.
 - IDE/local with profile `dev` only (`SPRING_PROFILES_ACTIVE=dev`): `application-dev.properties` imports `../.env` and defaults `DB_URL` to `localhost:5432/vendora_db`; mail goes to Mailpit.
 
-## Package layout (`com.vendora`)
+## Package layout (`com.vendora`, Spring Modulith)
+One package per business module: `account store catalog cart coupon order payment refund shipping checkout review notification insight`, plus `mail` (sending + HTML skeleton) and `shared` (open: base classes, exceptions, utils, config).
 ```
-config/        SecurityConfig, CORSConfig, RedisConfig, TotpConfig
-controllers/   IRestXxx interface + impl/RestXxxControllerImpl
-dto/request    DtoXxxRequest      dto/response  DtoXxx extends BaseDto (id, createdAt, updatedAt)
-entities/      JPA entities extend BaseEntity
-enums/  exception/ (MessageType)  handler/ (GlobalExceptionHandler)
-mapper/        manual / ModelMapper
-repositories/  scheduler/  security/ (JWT filter, OAuth2 handlers, rate-limit filters)
-services/      IXxxService + impl/XxxServiceImpl
-utils/         PagerUtil, TokenUtil
+order/            IOrderService, event records   <- the only things other modules may call
+order/domain      entities, enums                (named interface "domain")
+order/dto         DtoXxxRequest, DtoXxx          (named interface "dto")
+order/internal    XxxServiceImpl, repository, mapper   never imported by another module
+order/web         IRestXxxController + RestXxxControllerImpl
 ```
+- `ModularityTest` (unit test, seconds) fails on access to another module's `internal`/`web`/`security`, on a dependency missing from the module's `package-info.java`, and on cycles. Only order <-> payment is tolerated until 5.3.
+- Direction: account -> store -> catalog -> coupon -> cart -> order/payment -> refund, shipping, checkout, review -> insight (right side may use the left side). `insight` may use everyone, nobody uses `insight`; `account` knows no other business module.
+- Need data from another module: add a narrow method to its `IXxxService`. Need it against the direction: define an interface in the lower module and implement it above (`account.StoreIdLookup`, `catalog.ProductRatingLookup`, `shared.audit.AuditTrail`), or publish an event.
+- Events `account.UserRegistered` (creates the cart) and `store.CorporateUpgradeApproved` (deletes the cart) use plain `@EventListener`: same transaction, a failing listener rolls everything back.
+- User deletion: `insight.UserDeletionServiceImpl` calls each module's `deleteForUser` in foreign-key order; a new table with a user FK must be added there.
 
 ## Adding an endpoint
 1. Write the test first (service unit test, or integration test under `src/test/.../integration`).
-2. `DtoXxxRequest` / `DtoXxx`, method on `IXxxService`, implement in `XxxServiceImpl`.
+2. `DtoXxxRequest` / `DtoXxx`, method on the module's `IXxxService`, implement in `internal/XxxServiceImpl`.
 3. Method on `IRestXxxController` with `@PreAuthorize`, implement in `RestXxxControllerImpl`.
-4. Security rule in `SecurityConfig` if needed. **Always check resource ownership** (user may only touch their own orders/payments/addresses).
+4. Security rule in `account/security/SecurityConfig` if needed; ownership in SpEL: `@storeSecurity.isStoreOwner`, `@securityService.isProductOwner`. **Always check resource ownership** (user may only touch their own orders/payments/addresses).
 
 ## Key entities
 User (`RoleType` INDIVIDUAL/CORPORATE/ADMIN, TOTP fields) · Store (owned by CORPORATE user) · Product (images, Category, Store) · Order (master ↔ subOrders via `parentOrder`, one sub-order per store) · OrderItem · Payment (`checkoutSessionId`, `paymentIntentId`) · Shipment (per sub-order) · RefundRequest (item-level) · Review (`Sentiment` AI-classified) · StoreReview · Coupon · ProductQuestion · Wishlist · Cart/CartItem (Redis-cached).
@@ -77,9 +79,9 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - Stock changes on sale/cancel/refund only through `IProductService.reduceStock/increaseStock` (one atomic `UPDATE` each), products in ascending id order (else deadlock). Product update with `stockQuantity: null` keeps the stock.
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
 - Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
-- `User.firstName/lastName` (nullable, 50): public names come from `utils/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
-- `@Async` methods (mails) get plain values only (`mail/OrderMailItem`), never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
+- `User.firstName/lastName` (nullable, 50): public names come from `account/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
+- `@Async` methods (mails) get plain values only (`notification/OrderMailItem`), never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
 - CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
 
 ## Architecture direction (Phase 5)
-Domain events (Observer) → State (order transitions) → Strategy (payment, coupon, storage) → Adapter/Facade (Stripe, checkout) → Template Method (CSV import) → Transactional Outbox + RabbitMQ → notification-service. Patterns only where they remove real complexity.
+Modules are done (5.2). Next: Domain events (Observer) → State (order transitions) → Strategy (payment, coupon, storage) → Adapter/Facade (Stripe, checkout) → Template Method (CSV import) → Transactional Outbox + RabbitMQ → notification-service. Patterns only where they remove real complexity.

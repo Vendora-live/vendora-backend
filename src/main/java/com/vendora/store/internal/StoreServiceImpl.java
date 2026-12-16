@@ -8,7 +8,7 @@ import com.vendora.account.domain.RoleType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.account.IUserService;
 import com.vendora.store.IStoreService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
@@ -20,19 +20,21 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class StoreServiceImpl implements IStoreService {
 
     private final StoreRepository storeRepository;
-    private final UserRepository userRepository;
+    private final IUserService userService;
     private final StoreMapper storeMapper;
+    private final CorporateUpdateRequestRepository corporateUpdateRequestRepository;
 
     @Override
     @Transactional
     public DtoStore createStore(DtoStoreRequest input, Long authenticatedUserId) {
-        User owner = userRepository.findById(authenticatedUserId)
+        User owner = userService.findUser(authenticatedUserId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.OWNER_NOT_FOUND, authenticatedUserId.toString())));
 
         if (owner.getRoleType() != RoleType.CORPORATE) {
@@ -125,5 +127,37 @@ public class StoreServiceImpl implements IStoreService {
         store.setOwner(user);
 
         return storeMapper.toDto(storeRepository.save(store));
+    }
+
+    @Override
+    public Optional<Store> findByOwnerId(Long userId) {
+        return storeRepository.findByOwnerId(userId);
+    }
+
+    @Override
+    public Optional<Store> findFirstByOwnerId(Long userId) {
+        return storeRepository.findAllByOwnerId(userId, Pageable.unpaged()).getContent().stream().findFirst();
+    }
+
+    @Override
+    public Store getStore(Long storeId) {
+        return storeRepository.findById(storeId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, storeId.toString())));
+    }
+
+    @Override
+    public Optional<Store> findOwnedStore(Long storeId, Long userId) {
+        return storeRepository.findByIdAndOwnerId(storeId, userId);
+    }
+
+    @Override
+    public boolean isOwner(Long storeId, Long userId) {
+        return storeRepository.existsByIdAndOwnerId(storeId, userId);
+    }
+
+    @Override
+    public void deleteForUser(Long userId) {
+        corporateUpdateRequestRepository.deleteAllByUserId(userId);
+        storeRepository.findByOwnerId(userId).ifPresent(storeRepository::delete);
     }
 }

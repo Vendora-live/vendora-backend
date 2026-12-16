@@ -3,10 +3,10 @@ package com.vendora.insight.internal;
 import com.vendora.insight.dto.DtoStoreSummary;
 import com.vendora.order.domain.OrderStatus;
 import com.vendora.refund.domain.RefundRequestStatus;
-import com.vendora.order.internal.OrderRepository;
-import com.vendora.catalog.internal.ProductQuestionRepository;
-import com.vendora.catalog.internal.ProductRepository;
-import com.vendora.refund.internal.RefundRequestRepository;
+import com.vendora.order.IOrderService;
+import com.vendora.catalog.IProductQuestionService;
+import com.vendora.catalog.IProductService;
+import com.vendora.refund.IRefundService;
 import com.vendora.insight.IStoreSummaryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,21 +23,21 @@ public class StoreSummaryServiceImpl implements IStoreSummaryService {
     private static final List<OrderStatus> NOT_SALES =
             List.of(OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.REFUNDED);
 
-    private final OrderRepository orderRepository;
-    private final RefundRequestRepository refundRequestRepository;
-    private final ProductQuestionRepository productQuestionRepository;
-    private final ProductRepository productRepository;
+    private final IOrderService orderService;
+    private final IRefundService refundService;
+    private final IProductQuestionService productQuestionService;
+    private final IProductService productService;
 
     @Override
     @Transactional(readOnly = true)
     public DtoStoreSummary getSummary(Long storeId) {
-        BigDecimal sales = orderRepository.sumSubOrderTotalsSince(
+        BigDecimal sales = orderService.sumSubOrderTotalsSince(
                 storeId, LocalDate.now().atStartOfDay(), NOT_SALES);
         return new DtoStoreSummary(
-                orderRepository.countByStoreIdAndParentOrderIsNotNullAndStatus(storeId, OrderStatus.PAID),
-                refundRequestRepository.countByStoreIdAndStatus(storeId, RefundRequestStatus.PENDING),
-                productQuestionRepository.countByProductStoreIdAndAnswerTextIsNull(storeId),
-                productRepository.countByStoreIdAndStockQuantityLessThanEqual(storeId, LOW_STOCK_THRESHOLD),
+                orderService.countSubOrdersByStatus(storeId, OrderStatus.PAID),
+                refundService.countByStoreIdAndStatus(storeId, RefundRequestStatus.PENDING),
+                productQuestionService.countUnansweredByStoreId(storeId),
+                productService.countByStoreIdAndStockAtMost(storeId, LOW_STOCK_THRESHOLD),
                 sales == null ? BigDecimal.ZERO : sales);
     }
 }

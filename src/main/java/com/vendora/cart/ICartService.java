@@ -24,4 +24,10 @@ public interface ICartService {
     void adminDeleteCart(Long cartId);
 
     Cart findEntityCartByUserId(Long userId);
+
+    DtoCart applyCouponToCart(Long userId, String code);
+
+    DtoCart removeCouponFromCart(Long userId);
+
+    void deleteForUser(Long userId);
 }

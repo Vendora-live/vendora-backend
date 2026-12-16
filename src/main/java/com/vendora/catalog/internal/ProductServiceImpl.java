@@ -14,8 +14,8 @@ import com.vendora.store.domain.Store;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.review.internal.ReviewRepository;
-import com.vendora.store.internal.StoreRepository;
+import com.vendora.catalog.ProductRatingLookup;
+import com.vendora.store.IStoreService;
 import com.vendora.catalog.IProductService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
@@ -35,20 +35,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class ProductServiceImpl implements IProductService {
 
     private final ProductRepository productRepository;
-    private final StoreRepository storeRepository;
+    private final IStoreService storeService;
     private final CategoryRepository categoryRepository;
     private final ProductImageRepository productImageRepository;
     private final IFileStorageService fileStorageService;
     private final ProductMapper productMapper;
-    private final ReviewRepository reviewRepository;
+    private final ProductRatingLookup ratingLookup;
 
     @Override
     @Transactional
@@ -57,7 +55,7 @@ public class ProductServiceImpl implements IProductService {
             throw new BaseException(new ErrorMessage(MessageType.SKU_ALREADY_EXISTS, input.getSku()));
         }
 
-        Store store = storeRepository.findByIdAndOwnerId(input.getStoreId(), authenticatedUserId)
+        Store store = storeService.findOwnedStore(input.getStoreId(), authenticatedUserId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, input.getStoreId().toString())));
 
         Product product = new Product();
@@ -79,7 +77,7 @@ public class ProductServiceImpl implements IProductService {
             throw new BaseException(new ErrorMessage(MessageType.BULK_IMPORT_INVALID_FILE, ""));
         }
 
-        Store store = storeRepository.findByIdAndOwnerId(storeId, userId)
+        Store store = storeService.findOwnedStore(storeId, userId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, storeId.toString())));
 
         List<DtoBulkImportRow> rows = new ArrayList<>();
@@ -215,14 +213,12 @@ public class ProductServiceImpl implements IProductService {
     /** Fills averageRating (1 decimal) and reviewCount with one grouped query for the whole list. */
     private List<DtoProduct> withRatings(List<DtoProduct> products) {
         if (products.isEmpty()) return products;
-        Map<Long, ReviewRepository.RatingStats> stats = reviewRepository
-                .findRatingStats(products.stream().map(DtoProduct::getId).toList()).stream()
-                .collect(Collectors.toMap(ReviewRepository.RatingStats::getProductId, Function.identity()));
+        Map<Long, ProductRatingLookup.Rating> stats = ratingLookup.ratingsOf(products.stream().map(DtoProduct::getId).toList());
         for (DtoProduct dto : products) {
-            ReviewRepository.RatingStats s = stats.get(dto.getId());
+            ProductRatingLookup.Rating s = stats.get(dto.getId());
             if (s == null) continue;
-            dto.setAverageRating(Math.round(s.getAverage() * 10.0) / 10.0);
-            dto.setReviewCount(s.getCount());
+            dto.setAverageRating(Math.round(s.average() * 10.0) / 10.0);
+            dto.setReviewCount(s.count());
         }
         return products;
     }
@@ -295,6 +291,17 @@ public class ProductServiceImpl implements IProductService {
                 .toList());
 
         return PagerUtil.toPageableResponse(productPage, dtoList);
+    }
+
+    @Override
+    public long countByStoreIdAndStockAtMost(Long storeId, int maxStock) {
+        return productRepository.countByStoreIdAndStockQuantityLessThanEqual(storeId, maxStock);
+    }
+
+    @Override
+    public Product getProduct(Long id) {
+        return productRepository.findById(id)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, id.toString())));
     }
 
     @Override

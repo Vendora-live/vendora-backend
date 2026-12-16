@@ -1,11 +1,10 @@
 package com.vendora.account.security;
 
-import com.vendora.cart.domain.Cart;
 import com.vendora.account.domain.CustomerProfile;
 import com.vendora.account.domain.User;
 import com.vendora.account.domain.AuthProvider;
 import com.vendora.account.domain.RoleType;
-import com.vendora.cart.internal.CartRepository;
+import com.vendora.account.UserRegistered;
 import com.vendora.account.internal.CustomerProfileRepository;
 import com.vendora.account.internal.UserRepository;
 import com.vendora.account.internal.VerificationTokenRepository;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
@@ -31,7 +31,7 @@ class OAuthUserProvisionerTest {
 
     @Mock UserRepository userRepository;
     @Mock CustomerProfileRepository customerProfileRepository;
-    @Mock CartRepository cartRepository;
+    @Mock ApplicationEventPublisher eventPublisher;
     @Mock PasswordEncoder passwordEncoder;
     @Mock VerificationTokenRepository verificationTokenRepository;
 
@@ -39,18 +39,22 @@ class OAuthUserProvisionerTest {
 
     @BeforeEach
     void setUp() {
-        provisioner = new OAuthUserProvisioner(userRepository, customerProfileRepository, cartRepository, passwordEncoder,
+        provisioner = new OAuthUserProvisioner(userRepository, customerProfileRepository, eventPublisher, passwordEncoder,
                 verificationTokenRepository);
     }
 
     private void stubNewUser() {
         when(userRepository.findByEmail("new@x.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode(anyString())).thenReturn("hash");
-        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
+        when(userRepository.save(any(User.class))).thenAnswer(i -> {
+            User saved = i.getArgument(0);
+            saved.setId(11L);
+            return saved;
+        });
     }
 
     @Test
-    void newUserGetsNamesProfileAndCart() {
+    void newUserGetsNamesProfileAndIsAnnounced() {
         stubNewUser();
 
         User u = provisioner.findOrCreate("new@x.com", AuthProvider.GOOGLE, "  Ada ", "Lovelace");
@@ -64,9 +68,7 @@ class OAuthUserProvisionerTest {
         ArgumentCaptor<CustomerProfile> p = ArgumentCaptor.forClass(CustomerProfile.class);
         verify(customerProfileRepository).save(p.capture());
         assertSame(u, p.getValue().getUser());
-        ArgumentCaptor<Cart> c = ArgumentCaptor.forClass(Cart.class);
-        verify(cartRepository).save(c.capture());
-        assertSame(u, c.getValue().getUser());
+        verify(eventPublisher).publishEvent(new UserRegistered(11L));
     }
 
     @Test
@@ -85,7 +87,7 @@ class OAuthUserProvisionerTest {
         assertEquals("Me", u.getLastName());
         assertEquals(AuthProvider.LOCAL, u.getProvider());
         verify(customerProfileRepository, never()).save(any());
-        verify(cartRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test

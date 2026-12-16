@@ -9,14 +9,14 @@ import com.vendora.account.domain.AuthProvider;
 import com.vendora.account.domain.TokenType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.cart.internal.CartRepository;
+import com.vendora.account.UserRegistered;
 import com.vendora.account.IVerificationTokenService;
-import com.vendora.notification.IEmailService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
@@ -35,8 +35,8 @@ class AuthServiceImplTest {
     @Mock RefreshTokenRepository refreshTokenRepository;
     @Mock IVerificationTokenService verificationTokenService;
     @Mock PasswordEncoder passwordEncoder;
-    @Mock IEmailService emailService;
-    @Mock CartRepository cartRepository;
+    @Mock AccountMailer accountMailer;
+    @Mock ApplicationEventPublisher eventPublisher;
     @Mock CustomerProfileRepository customerProfileRepository;
 
     @InjectMocks AuthServiceImpl authService;
@@ -79,8 +79,8 @@ class AuthServiceImplTest {
         verify(passwordEncoder, never()).encode(anyString());
         verify(userRepository, never()).save(any());
         verify(customerProfileRepository, never()).save(any());
-        verify(cartRepository, never()).save(any());
-        verify(emailService).sendVerificationEmail(EMAIL, "tok-1", "en");
+        verifyNoInteractions(eventPublisher);
+        verify(accountMailer).sendVerificationEmail(EMAIL, "tok-1", "en");
     }
 
     @Test
@@ -108,7 +108,7 @@ class AuthServiceImplTest {
 
         assertTrue(ex.getMessage().startsWith(MessageType.EMAIL_ALREADY_EXISTS.getMessage()));
         verify(userRepository, never()).save(any());
-        verify(emailService, never()).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer, never()).sendVerificationEmail(any(), any(), any());
     }
 
     @Test
@@ -118,7 +118,24 @@ class AuthServiceImplTest {
         BaseException ex = assertThrows(BaseException.class, () -> authService.register(registerRequest()));
 
         assertTrue(ex.getMessage().startsWith(MessageType.EMAIL_ALREADY_EXISTS.getMessage()));
-        verify(emailService, never()).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer, never()).sendVerificationEmail(any(), any(), any());
+    }
+
+    @Test
+    void register_of_a_new_account_announces_the_new_user_after_it_is_saved() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(anyString())).thenReturn("hash");
+        when(userRepository.save(any(User.class))).thenAnswer(i -> {
+            User saved = i.getArgument(0);
+            saved.setId(9L);
+            return saved;
+        });
+        when(verificationTokenService.createToken(any(User.class), eq(TokenType.EMAIL_VERIFICATION), anyInt()))
+                .thenReturn(token(new User(), "tok-9"));
+
+        authService.register(registerRequest());
+
+        verify(eventPublisher).publishEvent(new UserRegistered(9L));
     }
 
     // ── reset password activates ──────────────────────────────────────────────
@@ -174,7 +191,7 @@ class AuthServiceImplTest {
         assertDoesNotThrow(() -> authService.resendVerification(resendRequest()));
 
         verify(verificationTokenService, never()).createToken(any(), any(), anyInt());
-        verify(emailService, never()).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer, never()).sendVerificationEmail(any(), any(), any());
     }
 
     @Test
@@ -183,7 +200,7 @@ class AuthServiceImplTest {
 
         assertDoesNotThrow(() -> authService.resendVerification(resendRequest()));
 
-        verify(emailService, never()).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer, never()).sendVerificationEmail(any(), any(), any());
     }
 
     @Test
@@ -192,7 +209,7 @@ class AuthServiceImplTest {
 
         assertDoesNotThrow(() -> authService.resendVerification(resendRequest()));
 
-        verify(emailService, never()).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer, never()).sendVerificationEmail(any(), any(), any());
     }
 
     @Test
@@ -204,6 +221,6 @@ class AuthServiceImplTest {
 
         authService.resendVerification(resendRequest());
 
-        verify(emailService).sendVerificationEmail(EMAIL, "tok-2", "en");
+        verify(accountMailer).sendVerificationEmail(EMAIL, "tok-2", "en");
     }
 }

@@ -1,22 +1,21 @@
 package com.vendora.account.security;
 
-import com.vendora.cart.domain.Cart;
 import com.vendora.account.domain.CustomerProfile;
+import com.vendora.account.UserRegistered;
 import com.vendora.account.domain.User;
 import com.vendora.account.domain.AuthProvider;
 import com.vendora.account.domain.MembershipType;
 import com.vendora.account.domain.RoleType;
-import com.vendora.cart.internal.CartRepository;
 import com.vendora.account.internal.CustomerProfileRepository;
 import com.vendora.account.internal.UserRepository;
 import com.vendora.account.internal.VerificationTokenRepository;
 import com.vendora.account.domain.TokenType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -29,7 +28,7 @@ public class OAuthUserProvisioner {
 
     private final UserRepository userRepository;
     private final CustomerProfileRepository customerProfileRepository;
-    private final CartRepository cartRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final PasswordEncoder passwordEncoder;
     private final VerificationTokenRepository verificationTokenRepository;
 
@@ -83,10 +82,7 @@ public class OAuthUserProvisioner {
         profile.setUpdatedAt(LocalDateTime.now());
         customerProfileRepository.save(profile);
 
-        Cart cart = new Cart();
-        cart.setUser(saved);
-        cart.setTotalPrice(BigDecimal.ZERO);
-        cartRepository.save(cart);
+        eventPublisher.publishEvent(new UserRegistered(saved.getId()));
 
         return saved;
     }

@@ -22,7 +22,5 @@ public interface IRestUserController {
 
     RootEntity<DtoUser> updateUserById(Long id, DtoUserRequest input);
 
-    RootEntity<Void> deleteUserById(Long id);
-
     RootEntity<Void> updateMyPreferences(DtoPreferencesRequest request);
 }

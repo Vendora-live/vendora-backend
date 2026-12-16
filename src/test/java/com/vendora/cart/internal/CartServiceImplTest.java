@@ -9,9 +9,11 @@ import com.vendora.cart.domain.CartItem;
 import com.vendora.catalog.domain.Product;
 import com.vendora.store.domain.Store;
 import com.vendora.shared.exception.BaseException;
-import com.vendora.coupon.internal.CouponRepository;
-import com.vendora.catalog.internal.ProductRepository;
-import com.vendora.account.internal.UserRepository;
+import com.vendora.shared.exception.ErrorMessage;
+import com.vendora.shared.exception.MessageType;
+import com.vendora.coupon.ICouponService;
+import com.vendora.catalog.IProductService;
+import com.vendora.account.IUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,10 +42,10 @@ import static org.mockito.Mockito.*;
 class CartServiceImplTest {
 
     @Mock CartRepository cartRepository;
-    @Mock ProductRepository productRepository;
-    @Mock UserRepository userRepository;
+    @Mock IProductService productService;
+    @Mock IUserService userService;
     @Mock CartMapper cartMapper;
-    @Mock CouponRepository couponRepository;
+    @Mock ICouponService couponService;
     @Mock StringRedisTemplate redisTemplate;
     @Mock ObjectMapper objectMapper;
     @Mock ValueOperations<String, String> valueOps;
@@ -83,7 +85,7 @@ class CartServiceImplTest {
     @Test
     void addItem_adds_new_item_when_product_not_yet_in_cart() {
         when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.of(cart));
-        when(productRepository.findById(product.getId())).thenReturn(Optional.of(product));
+        when(productService.getProduct(product.getId())).thenReturn(product);
         when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
         when(cartMapper.toDto(any(Cart.class))).thenReturn(new DtoCart());
 
@@ -107,7 +109,7 @@ class CartServiceImplTest {
         cart.getCartItems().add(existing);
 
         when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.of(cart));
-        when(productRepository.findById(product.getId())).thenReturn(Optional.of(product));
+        when(productService.getProduct(product.getId())).thenReturn(product);
         when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
         when(cartMapper.toDto(any(Cart.class))).thenReturn(new DtoCart());
 
@@ -138,7 +140,7 @@ class CartServiceImplTest {
         cart.getCartItems().add(existing);
 
         when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.of(cart));
-        when(productRepository.findById(product.getId())).thenReturn(Optional.of(product));
+        when(productService.getProduct(product.getId())).thenReturn(product);
         when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
         when(cartMapper.toDto(any(Cart.class))).thenReturn(new DtoCart());
 
@@ -298,7 +300,7 @@ class CartServiceImplTest {
     @Test
     void findEntityCartByUserId_creates_new_cart_when_user_has_no_cart() {
         when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
-        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userService.getUser(user.getId())).thenReturn(user);
         when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Cart result = cartService.findEntityCartByUserId(user.getId());
@@ -322,9 +324,24 @@ class CartServiceImplTest {
     @Test
     void findEntityCartByUserId_throws_when_user_not_found_and_no_cart() {
         when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.empty());
-        when(userRepository.findById(user.getId())).thenReturn(Optional.empty());
+        when(userService.getUser(user.getId()))
+                .thenThrow(new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, user.getId().toString())));
 
         assertThrows(BaseException.class, () ->
                 cartService.findEntityCartByUserId(user.getId()));
+    }
+
+    // ── removeCouponFromCart ─────────────────────────────────────────────────
+
+    @Test
+    void removeCoupon_succeeds_when_redis_is_down() throws JsonProcessingException {
+        DtoCart dto = new DtoCart();
+        when(cartRepository.findByUserId(1L)).thenReturn(Optional.of(cart));
+        when(cartRepository.save(cart)).thenReturn(cart);
+        when(cartMapper.toDto(cart)).thenReturn(dto);
+        doThrow(new RedisConnectionFailureException("down"))
+                .when(valueOps).set(anyString(), anyString(), any(Duration.class));
+
+        assertSame(dto, cartService.removeCouponFromCart(1L));
     }
 }

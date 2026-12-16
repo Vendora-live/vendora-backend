@@ -1,7 +1,6 @@
 package com.vendora.catalog.internal;
 
 import com.vendora.account.domain.User;
-import com.vendora.store.internal.StoreRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -10,13 +9,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SecurityService {
 
-    private final StoreRepository storeRepository;
     private final ProductRepository productRepository;
-
-    public boolean isStoreOwner(Authentication authentication, Long storeId) {
-        User currentUser = (User) authentication.getPrincipal();
-        return storeRepository.findByIdAndOwnerId(storeId, currentUser.getId()).isPresent();
-    }
 
     public boolean isProductOwner(Authentication authentication, Long productId) {
         User currentUser = (User) authentication.getPrincipal();

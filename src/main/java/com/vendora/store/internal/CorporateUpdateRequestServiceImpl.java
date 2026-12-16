@@ -12,9 +12,9 @@ import com.vendora.account.domain.RoleType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.cart.internal.CartRepository;
-import com.vendora.account.internal.UserRepository;
-import com.vendora.insight.IAuditLogService;
+import com.vendora.account.IUserService;
+import com.vendora.shared.audit.AuditTrail;
+import com.vendora.store.CorporateUpgradeApproved;
 import com.vendora.store.ICorporateUpdateRequestService;
 import com.vendora.store.IStoreService;
 import com.vendora.shared.utils.PagerUtil;
@@ -22,6 +22,7 @@ import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -34,11 +35,11 @@ import java.util.List;
 public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateRequestService {
 
     private final CorporateUpdateRequestRepository corporateUpdateRequestRepository;
-    private final UserRepository userRepository;
+    private final IUserService userService;
     private final IStoreService storeService;
-    private final CartRepository cartRepository;
-    private final IAuditLogService auditLogService;
+    private final AuditTrail auditTrail;
     private final CorporateUpdateMapper corporateUpdateMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     private Long currentAdminId() {
         Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
@@ -53,8 +54,7 @@ public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateReques
             throw new BaseException(new ErrorMessage(MessageType.UPGRADE_ALREADY_REQUESTED, null));
         }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));
+        User user = userService.getUser(userId);
 
         CorporateUpdateRequest newRequest = new CorporateUpdateRequest();
         newRequest.setUser(user);
@@ -103,21 +103,19 @@ public class CorporateUpdateRequestServiceImpl implements ICorporateUpdateReques
         if (reviewDto.getStatus() == CorporateUpdateRequestStatus.APPROVED) {
             User user = request.getUser();
             user.setRoleType(RoleType.CORPORATE);
-            userRepository.save(user);
-
-            cartRepository.delete(user.getCart());
 
             DtoStoreRequest storeRequest = new DtoStoreRequest();
             storeRequest.setName(request.getCompanyName());
 
             DtoStore dtoStore = storeService.createStoreForCorporateUpgradeRole(user, storeRequest);
+            eventPublisher.publishEvent(new CorporateUpgradeApproved(user.getId()));
         }
 
         CorporateUpdateRequest updated = corporateUpdateRequestRepository.save(request);
 
         Long adminId = currentAdminId();
         if (adminId != null) {
-            auditLogService.logAction(adminId, RoleType.ADMIN, "CORPORATE_REQUEST_REVIEWED",
+            auditTrail.logAdminAction(adminId, "CORPORATE_REQUEST_REVIEWED",
                     "Request id=" + id + " → " + reviewDto.getStatus()
                     + " | applicant=" + request.getUser().getEmail());
         }
