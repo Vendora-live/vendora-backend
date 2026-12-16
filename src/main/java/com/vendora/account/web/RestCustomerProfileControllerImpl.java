@@ -1,0 +1,40 @@
+package com.vendora.account.web;
+
+import com.vendora.shared.web.RestBaseController;
+import com.vendora.account.dto.DtoCustomerProfileRequest;
+import com.vendora.account.dto.DtoCustomerProfile;
+import com.vendora.account.domain.MembershipType;
+import com.vendora.account.ICustomerProfileService;
+import com.vendora.shared.utils.RootEntity;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/customer-profiles")
+@RequiredArgsConstructor
+public class RestCustomerProfileControllerImpl extends RestBaseController implements IRestCustomerProfileController {
+
+    private final ICustomerProfileService profileService;
+
+    @GetMapping("/my-profile")
+    @Override
+    public RootEntity<DtoCustomerProfile> findProfileByUserId(@AuthenticationPrincipal UserDetails userDetails) {
+        return ok(profileService.findProfileByUserId(getUserIdByToken(userDetails)));
+    }
+
+    @PutMapping("/my-profile/update")
+    @Override
+    public RootEntity<DtoCustomerProfile> updateProfileByUserId(@AuthenticationPrincipal UserDetails userDetails, @Valid @RequestBody DtoCustomerProfileRequest request) {
+        return ok(profileService.updateProfileByUserId(getUserIdByToken(userDetails), request));
+    }
+
+    @PutMapping("/my-profile/upgrade-membership")
+    @Override
+    public RootEntity<DtoCustomerProfile> upgradeMembershipType(@AuthenticationPrincipal UserDetails userDetails, @RequestParam MembershipType type) {
+        return ok(profileService.upgradeMembershipType(getUserIdByToken(userDetails), type));
+    }
+
+}

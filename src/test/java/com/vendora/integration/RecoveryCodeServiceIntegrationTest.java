@@ -1,8 +1,8 @@
 package com.vendora.integration;
 
-import com.vendora.entities.User;
-import com.vendora.enums.RoleType;
-import com.vendora.services.impl.RecoveryCodeService;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.RoleType;
+import com.vendora.account.internal.RecoveryCodeService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;

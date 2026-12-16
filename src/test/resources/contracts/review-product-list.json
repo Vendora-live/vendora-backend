@@ -1,0 +1,19 @@
+{
+  "status" : 200,
+  "payload" : {
+    "content" : [ {
+      "id" : "<number>",
+      "createdAt" : "<datetime>",
+      "updatedAt" : "<datetime>",
+      "productId" : "<number>",
+      "productName" : "Contract Product A",
+      "reviewerName" : "Furkan D.",
+      "starRating" : 5,
+      "commentText" : "Great",
+      "sentiment" : "POSITIVE"
+    } ],
+    "pageNumber" : 0,
+    "pageSize" : 10,
+    "totalElement" : 1
+  }
+}

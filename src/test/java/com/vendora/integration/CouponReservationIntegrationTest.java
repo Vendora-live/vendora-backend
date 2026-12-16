@@ -1,22 +1,25 @@
 package com.vendora.integration;
 
-import com.vendora.dto.request.DtoCartItemRequest;
-import com.vendora.dto.request.DtoOrderRequest;
-import com.vendora.entities.*;
-import com.vendora.enums.CouponType;
-import com.vendora.enums.CouponUsageStatus;
-import com.vendora.enums.OrderStatus;
-import com.vendora.enums.PaymentStatus;
-import com.vendora.enums.RoleType;
-import com.vendora.exception.BaseException;
-import com.vendora.exception.MessageType;
-import com.vendora.repositories.CouponRepository;
-import com.vendora.repositories.CouponUsageRepository;
-import com.vendora.scheduler.UnpaidOrderExpiry;
-import com.vendora.services.ICartService;
-import com.vendora.services.ICouponService;
-import com.vendora.services.IOrderService;
-import com.vendora.services.IPaymentService;
+import com.vendora.cart.dto.DtoCartItemRequest;
+import com.vendora.order.dto.DtoOrderRequest;
+import com.vendora.account.domain.User;
+import com.vendora.catalog.domain.Product;
+import com.vendora.coupon.domain.Coupon;
+import com.vendora.order.domain.Order;
+import com.vendora.store.domain.Store;
+import com.vendora.coupon.domain.CouponType;
+import com.vendora.coupon.domain.CouponUsageStatus;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.account.domain.RoleType;
+import com.vendora.shared.exception.BaseException;
+import com.vendora.shared.exception.MessageType;
+import com.vendora.coupon.internal.CouponRepository;
+import com.vendora.coupon.internal.CouponUsageRepository;
+import com.vendora.checkout.internal.UnpaidOrderExpiry;
+import com.vendora.cart.ICartService;
+import com.vendora.order.IOrderService;
+import com.vendora.payment.IPaymentService;
 import com.stripe.model.PaymentIntent;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.MockedStatic;
@@ -36,7 +39,6 @@ import static org.mockito.Mockito.*;
 class CouponReservationIntegrationTest extends BaseIntegrationTest {
 
     @Autowired ICartService cartService;
-    @Autowired ICouponService couponService;
     @Autowired IOrderService orderService;
     @Autowired IPaymentService paymentService;
     @Autowired CouponRepository couponRepository;
@@ -67,7 +69,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         item.setProductId(product.getId());
         item.setQuantity(2);
         cartService.addItemToCart(buyer.getId(), item);
-        couponService.applyCouponToCart(buyer.getId(), coupon.getCode());
+        cartService.applyCouponToCart(buyer.getId(), coupon.getCode());
         return buyer;
     }
 
@@ -123,7 +125,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         item.setProductId(product.getId());
         item.setQuantity(1);
         cartService.addItemToCart(buyer.getId(), item);
-        couponService.applyCouponToCart(buyer.getId(), coupon.getCode());
+        cartService.applyCouponToCart(buyer.getId(), coupon.getCode());
     }
 
     @Test

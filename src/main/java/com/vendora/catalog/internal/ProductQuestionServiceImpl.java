@@ -1,0 +1,111 @@
+package com.vendora.catalog.internal;
+
+import com.vendora.catalog.dto.DtoProductQuestion;
+import com.vendora.catalog.domain.Product;
+import com.vendora.catalog.domain.ProductQuestion;
+import com.vendora.account.domain.User;
+import com.vendora.shared.exception.BaseException;
+import com.vendora.shared.exception.ErrorMessage;
+import com.vendora.shared.exception.MessageType;
+import com.vendora.account.IUserService;
+import com.vendora.catalog.IProductQuestionService;
+import com.vendora.store.IStoreService;
+import com.vendora.shared.utils.PagerUtil;
+import com.vendora.shared.utils.RestPageableEntity;
+import com.vendora.shared.utils.RestPageableRequest;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class ProductQuestionServiceImpl implements IProductQuestionService {
+
+    private final ProductQuestionRepository questionRepository;
+    private final ProductRepository productRepository;
+    private final IUserService userService;
+    private final IStoreService storeService;
+    private final ProductQuestionMapper questionMapper;
+
+    @Override
+    @Transactional
+    public DtoProductQuestion askQuestion(Long productId, String questionText, Long userId) {
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString())));
+        User user = userService.getUser(userId);
+
+        ProductQuestion question = new ProductQuestion();
+        question.setProduct(product);
+        question.setAskedBy(user);
+        question.setQuestionText(questionText);
+
+        return questionMapper.toDto(questionRepository.save(question));
+    }
+
+    @Override
+    @Transactional
+    public DtoProductQuestion answerQuestion(Long questionId, String answerText, Long userId) {
+        ProductQuestion question = questionRepository.findById(questionId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.QUESTION_NOT_FOUND, questionId.toString())));
+
+        Long storeOwnerId = question.getProduct().getStore().getOwner().getId();
+        if (!storeOwnerId.equals(userId)) {
+            throw new BaseException(new ErrorMessage(MessageType.QUESTION_STORE_MISMATCH, questionId.toString()));
+        }
+
+        if (question.getAnswerText() != null) {
+            throw new BaseException(new ErrorMessage(MessageType.QUESTION_ALREADY_ANSWERED, questionId.toString()));
+        }
+
+        User answerer = userService.getUser(userId);
+
+        question.setAnswerText(answerText);
+        question.setAnsweredBy(answerer);
+        question.setAnsweredAt(LocalDateTime.now());
+
+        return questionMapper.toDto(questionRepository.save(question));
+    }
+
+    @Override
+    public RestPageableEntity<DtoProductQuestion> getProductQuestions(Long productId, RestPageableRequest request) {
+        Pageable pageable = PagerUtil.toPageable(request);
+        Page<ProductQuestion> page = questionRepository.findByProductIdOrderByCreatedAtDesc(productId, pageable);
+        List<DtoProductQuestion> dtos = page.getContent().stream().map(questionMapper::toDto).toList();
+        return PagerUtil.toPageableResponse(page, dtos);
+    }
+
+    @Override
+    public RestPageableEntity<DtoProductQuestion> getStoreQuestions(Long storeId, Long userId, RestPageableRequest request) {
+        verifyStoreOwnership(storeId, userId);
+        Pageable pageable = PagerUtil.toPageable(request);
+        Page<ProductQuestion> page = questionRepository.findByProductStoreIdOrderByCreatedAtDesc(storeId, pageable);
+        List<DtoProductQuestion> dtos = page.getContent().stream().map(questionMapper::toDto).toList();
+        return PagerUtil.toPageableResponse(page, dtos);
+    }
+
+    @Override
+    public RestPageableEntity<DtoProductQuestion> getPendingStoreQuestions(Long storeId, Long userId, RestPageableRequest request) {
+        verifyStoreOwnership(storeId, userId);
+        Pageable pageable = PagerUtil.toPageable(request);
+        Page<ProductQuestion> page = questionRepository.findByProductStoreIdAndAnswerTextIsNullOrderByCreatedAtDesc(storeId, pageable);
+        List<DtoProductQuestion> dtos = page.getContent().stream().map(questionMapper::toDto).toList();
+        return PagerUtil.toPageableResponse(page, dtos);
+    }
+
+    @Override
+    public long countUnansweredByStoreId(Long storeId) {
+        return questionRepository.countByProductStoreIdAndAnswerTextIsNull(storeId);
+    }
+
+    private void verifyStoreOwnership(Long storeId, Long userId) {
+        userService.getUser(userId);
+        if (!storeService.isOwner(storeId, userId)) {
+            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, null));
+        }
+    }
+}

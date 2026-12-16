@@ -1,11 +1,11 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.entities.Category;
-import com.vendora.entities.Product;
-import com.vendora.entities.Store;
-import com.vendora.enums.RoleType;
-import com.vendora.repositories.CategoryRepository;
+import com.vendora.catalog.domain.Category;
+import com.vendora.catalog.domain.Product;
+import com.vendora.store.domain.Store;
+import com.vendora.account.domain.RoleType;
+import com.vendora.catalog.internal.CategoryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

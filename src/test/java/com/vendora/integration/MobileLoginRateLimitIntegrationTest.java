@@ -1,6 +1,6 @@
 package com.vendora.integration;
 
-import com.vendora.enums.RoleType;
+import com.vendora.account.domain.RoleType;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 

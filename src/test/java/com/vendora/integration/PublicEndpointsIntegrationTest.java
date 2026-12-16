@@ -1,10 +1,18 @@
 package com.vendora.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.vendora.entities.*;
-import com.vendora.enums.*;
-import com.vendora.repositories.ReviewRepository;
-import com.vendora.repositories.ShipmentRepository;
+import com.vendora.account.domain.Address;
+import com.vendora.account.domain.User;
+import com.vendora.catalog.domain.Product;
+import com.vendora.order.domain.Order;
+import com.vendora.review.domain.Review;
+import com.vendora.shipping.domain.Shipment;
+import com.vendora.store.domain.Store;
+import com.vendora.account.domain.RoleType;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.shipping.domain.ShipmentStatus;
+import com.vendora.review.internal.ReviewRepository;
+import com.vendora.shipping.internal.ShipmentRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.*;
@@ -141,7 +149,7 @@ class PublicEndpointsIntegrationTest extends BaseIntegrationTest {
         assertTrue(asOther.getBody().toString().contains(MessageType_UNAUTHORIZED_TEXT));
     }
 
-    private static final String MessageType_UNAUTHORIZED_TEXT = com.vendora.exception.MessageType.UNAUTHORIZED.getMessage();
+    private static final String MessageType_UNAUTHORIZED_TEXT = com.vendora.shared.exception.MessageType.UNAUTHORIZED.getMessage();
 
     // ── 6. guests can read reviews and stores; writes stay protected ──────────
 

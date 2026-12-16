@@ -2,9 +2,9 @@ package com.vendora.integration;
 
 import com.icegreen.greenmail.util.GreenMail;
 import com.icegreen.greenmail.util.ServerSetup;
-import com.vendora.dto.request.DtoLoginRequest;
-import com.vendora.dto.request.DtoRegisterRequest;
-import com.vendora.starter.VendoraBackendApplication;
+import com.vendora.account.dto.DtoLoginRequest;
+import com.vendora.account.dto.DtoRegisterRequest;
+import com.vendora.VendoraBackendApplication;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;

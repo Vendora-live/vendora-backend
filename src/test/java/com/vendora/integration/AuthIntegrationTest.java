@@ -1,9 +1,9 @@
 package com.vendora.integration;
 
-import com.vendora.dto.request.DtoLoginRequest;
-import com.vendora.dto.request.DtoRegisterRequest;
-import com.vendora.entities.User;
-import com.vendora.enums.RoleType;
+import com.vendora.account.dto.DtoLoginRequest;
+import com.vendora.account.dto.DtoRegisterRequest;
+import com.vendora.account.domain.User;
+import com.vendora.account.domain.RoleType;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 
@@ -24,7 +24,7 @@ class AuthIntegrationTest extends BaseIntegrationTest {
         ResponseEntity<String> response = restTemplate.postForEntity("/api/auth/register", req, String.class);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
-        verify(emailService).sendVerificationEmail(any(), any(), any());
+        verify(accountMailer).sendVerificationEmail(any(), any(), any());
     }
 
     @Test

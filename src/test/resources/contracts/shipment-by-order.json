@@ -1,0 +1,15 @@
+{
+  "status" : 200,
+  "payload" : {
+    "id" : "<number>",
+    "createdAt" : "<datetime>",
+    "updatedAt" : "<datetime>",
+    "orderId" : "<number>",
+    "trackingNumber" : "<tracking>",
+    "warehouse" : "Contract Warehouse",
+    "mode" : "STANDARD",
+    "status" : "IN_TRANSIT",
+    "estimatedDeliveryDate" : "<datetime>",
+    "deliveryAddress" : "Test Street 1"
+  }
+}

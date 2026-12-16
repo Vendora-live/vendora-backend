@@ -1,13 +1,31 @@
 package com.vendora.integration;
 
-import com.vendora.entities.*;
-import com.vendora.enums.*;
-import com.vendora.repositories.*;
-import com.vendora.security.JwtService;
-import com.vendora.services.IEmailService;
+import com.vendora.account.domain.Address;
+import com.vendora.account.domain.User;
+import com.vendora.cart.domain.Cart;
+import com.vendora.catalog.domain.Product;
+import com.vendora.order.domain.Order;
+import com.vendora.order.domain.OrderItem;
+import com.vendora.payment.domain.Payment;
+import com.vendora.store.domain.Store;
+import com.vendora.account.domain.RoleType;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.payment.domain.PaymentMethod;
+import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.account.internal.AddressRepository;
+import com.vendora.account.internal.UserRepository;
+import com.vendora.cart.internal.CartRepository;
+import com.vendora.catalog.internal.ProductRepository;
+import com.vendora.order.internal.OrderRepository;
+import com.vendora.payment.internal.PaymentRepository;
+import com.vendora.refund.internal.RefundRequestRepository;
+import com.vendora.store.internal.StoreRepository;
+import com.vendora.account.security.JwtService;
+import com.vendora.account.internal.AccountMailer;
+import com.vendora.notification.IEmailService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import com.vendora.starter.VendoraBackendApplication;
+import com.vendora.VendoraBackendApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -45,7 +63,10 @@ public abstract class BaseIntegrationTest {
         POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
                 .withDatabaseName("vendora_test")
                 .withUsername("test")
-                .withPassword("test");
+                .withPassword("test")
+                // Each cached Spring context holds a Hikari pool of 20; the default limit of 100 runs out after 5 contexts.
+                // withCommand replaces Testcontainers' default command, so fsync=off is kept explicitly.
+                .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
         POSTGRES.start();
 
         REDIS = new GenericContainer<>("redis:7-alpine")
@@ -65,6 +86,9 @@ public abstract class BaseIntegrationTest {
 
     @MockBean
     protected IEmailService emailService;
+
+    @MockBean
+    protected AccountMailer accountMailer;
 
     @Autowired
     protected TestRestTemplate restTemplate;

@@ -1,6 +1,6 @@
 package com.vendora.integration;
 
-import com.vendora.starter.VendoraBackendApplication;
+import com.vendora.VendoraBackendApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;

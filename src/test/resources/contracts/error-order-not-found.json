@@ -1,0 +1,10 @@
+{
+  "status" : 400,
+  "exception" : {
+    "path" : "/api/orders/999999999",
+    "createTime" : "<datetime>",
+    "hostName" : "<host>",
+    "message" : "Order not found! : 999999999",
+    "errorKey" : "ORDER_NOT_FOUND"
+  }
+}

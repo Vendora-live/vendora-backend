@@ -1,11 +1,11 @@
 package com.vendora.integration;
 
-import com.vendora.entities.Address;
-import com.vendora.entities.Order;
-import com.vendora.entities.Store;
-import com.vendora.entities.User;
-import com.vendora.enums.OrderStatus;
-import com.vendora.enums.RoleType;
+import com.vendora.account.domain.Address;
+import com.vendora.order.domain.Order;
+import com.vendora.store.domain.Store;
+import com.vendora.account.domain.User;
+import com.vendora.order.domain.OrderStatus;
+import com.vendora.account.domain.RoleType;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;

@@ -1,0 +1,23 @@
+{
+  "status" : 200,
+  "payload" : {
+    "content" : [ {
+      "id" : "<number>",
+      "createdAt" : "<datetime>",
+      "updatedAt" : "<datetime>",
+      "orderItemId" : "<number>",
+      "productName" : "Contract Product A",
+      "subOrderId" : "<number>",
+      "masterOrderId" : "<number>",
+      "storeName" : "Contract Store A",
+      "customerName" : "Furkan D.",
+      "reason" : "Damaged",
+      "status" : "PENDING",
+      "rejectionReason" : null,
+      "refundAmount" : 50.0
+    } ],
+    "pageNumber" : 0,
+    "pageSize" : 10,
+    "totalElement" : 1
+  }
+}

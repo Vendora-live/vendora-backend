@@ -1,0 +1,16 @@
+{
+  "status" : 200,
+  "payload" : {
+    "content" : [ {
+      "id" : "<number>",
+      "createdAt" : "<datetime>",
+      "updatedAt" : "<datetime>",
+      "name" : "Contract Store",
+      "status" : "ACTIVE",
+      "ownerId" : "<number>"
+    } ],
+    "pageNumber" : 0,
+    "pageSize" : 10,
+    "totalElement" : 1
+  }
+}

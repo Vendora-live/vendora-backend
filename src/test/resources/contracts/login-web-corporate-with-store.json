@@ -1,0 +1,14 @@
+{
+  "body" : {
+    "status" : 200
+  },
+  "cookies" : [ "access_token=<value>; Path=/; Domain=localhost; Max-Age=900; Expires=<date>; Secure; HttpOnly; SameSite=Strict", "refresh_token=<value>; Path=/api/auth/refresh; Domain=localhost; Max-Age=604800; Expires=<date>; Secure; HttpOnly; SameSite=Strict", "user_meta=<value>; Path=/; Domain=localhost; Max-Age=2592000; Expires=<date>; Secure; SameSite=Strict" ],
+  "userMeta" : {
+    "userId" : "<number>",
+    "email" : "<email>",
+    "role" : "CORPORATE",
+    "theme" : "light",
+    "language" : "tr",
+    "storeId" : "<number>"
+  }
+}

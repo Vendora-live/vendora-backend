@@ -1,0 +1,16 @@
+{
+  "status" : 200,
+  "payload" : {
+    "id" : "<number>",
+    "createdAt" : "<datetime>",
+    "updatedAt" : "<datetime>",
+    "firstName" : "Furkan",
+    "lastName" : "Demirci",
+    "age" : 30,
+    "city" : "Izmir",
+    "state" : null,
+    "country" : "Turkey",
+    "membershipType" : "STANDARD",
+    "userId" : "<number>"
+  }
+}

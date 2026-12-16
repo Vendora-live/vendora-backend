@@ -1,0 +1,11 @@
+{
+  "status" : 200,
+  "payload" : {
+    "id" : "<number>",
+    "createdAt" : "<datetime>",
+    "updatedAt" : "<datetime>",
+    "name" : "Contract Store",
+    "status" : "ACTIVE",
+    "ownerId" : "<number>"
+  }
+}

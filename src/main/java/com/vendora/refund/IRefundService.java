@@ -1,0 +1,25 @@
+package com.vendora.refund;
+
+import com.vendora.refund.domain.RefundRequestStatus;
+import com.vendora.refund.dto.DtoRefundRequest;
+import com.vendora.refund.dto.DtoRejectRefundRequest;
+import com.vendora.refund.dto.DtoRefundResponse;
+import com.vendora.shared.utils.RestPageableEntity;
+import com.vendora.shared.utils.RestPageableRequest;
+
+public interface IRefundService {
+
+    DtoRefundResponse createRefundRequest(DtoRefundRequest request, Long userId);
+
+    RestPageableEntity<DtoRefundResponse> getMyRefundRequests(Long userId, RestPageableRequest request);
+
+    RestPageableEntity<DtoRefundResponse> getRefundRequestsByStore(Long storeId, Long userId, RestPageableRequest request);
+
+    DtoRefundResponse approveRefund(Long refundId, Long storeId, Long userId);
+
+    DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId, Long userId);
+
+    RestPageableEntity<DtoRefundResponse> getAllRefundRequests(RestPageableRequest request);
+
+    long countByStoreIdAndStatus(Long storeId, RefundRequestStatus status);
+}
