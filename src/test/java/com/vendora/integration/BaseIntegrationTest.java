@@ -63,7 +63,10 @@ public abstract class BaseIntegrationTest {
         POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
                 .withDatabaseName("vendora_test")
                 .withUsername("test")
-                .withPassword("test");
+                .withPassword("test")
+                // Each cached Spring context holds a Hikari pool of 20; the default limit of 100 runs out after 5 contexts.
+                // withCommand replaces Testcontainers' default command, so fsync=off is kept explicitly.
+                .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
         POSTGRES.start();
 
         REDIS = new GenericContainer<>("redis:7-alpine")
