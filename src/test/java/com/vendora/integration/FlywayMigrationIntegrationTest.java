@@ -4,6 +4,7 @@ import com.vendora.starter.VendoraBackendApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,6 +16,8 @@ import java.util.Map;
 import static com.vendora.integration.BaseIntegrationTest.POSTGRES;
 import static com.vendora.integration.BaseIntegrationTest.REDIS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -39,6 +42,8 @@ class FlywayMigrationIntegrationTest {
         assertEquals(true, history.get(1).get("success"));
         assertEquals("3", history.get(2).get("version"));
         assertEquals(true, history.get(2).get("success"));
+        assertEquals("4", history.get(3).get("version"));
+        assertEquals(true, history.get(3).get("success"));
         assertUserNameColumns(db);
         assertRecoveryCodesTable(db);
     }
@@ -62,8 +67,32 @@ class FlywayMigrationIntegrationTest {
         Map<String, Object> v3 = history.stream()
                 .filter(r -> "3".equals(r.get("version"))).findFirst().orElseThrow();
         assertEquals("SQL", v3.get("type"));
+        Map<String, Object> v4 = history.stream()
+                .filter(r -> "4".equals(r.get("version"))).findFirst().orElseThrow();
+        assertEquals("SQL", v4.get("type"));
         assertUserNameColumns(db);
         assertRecoveryCodesTable(db);
+    }
+
+    @Test
+    void stockMigration_fixesNegativeStockAndRejectsNewNegatives() {
+        String db = createDatabase("flyway_stock");
+        DriverManagerDataSource ds = dataSource(db);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__baseline.sql")).execute(ds);
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        jdbc.update("INSERT INTO users (id, email, is_active) VALUES (1, 's@t.com', true)");
+        jdbc.update("INSERT INTO stores (id, owner_id, name) VALUES (1, 1, 's')");
+        jdbc.update("INSERT INTO products (id, store_id, name, sku, stock_quantity) VALUES (1, 1, 'neg', 'A', -5)");
+        jdbc.update("INSERT INTO products (id, store_id, name, sku, stock_quantity) VALUES (2, 1, 'ok', 'B', 7)");
+        jdbc.update("INSERT INTO products (id, store_id, name, sku, stock_quantity) VALUES (3, 1, 'null', 'C', NULL)");
+
+        bootAndClose(db);
+
+        assertEquals(0, jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = 1", Integer.class));
+        assertEquals(7, jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = 2", Integer.class));
+        assertNull(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = 3", Integer.class));
+        assertThrows(DataIntegrityViolationException.class, () ->
+                jdbc.update("UPDATE products SET stock_quantity = -1 WHERE id = 2"));
     }
 
     private static void assertRecoveryCodesTable(String db) {

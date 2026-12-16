@@ -6,6 +6,7 @@ Workspace rules (TDD, git, Karpathy principles): `../CLAUDE.md`. Roadmap: `../PL
 ## Commands
 - Unit tests: `./mvnw test -Dspring.profiles.active=test`
 - Integration tests (Testcontainers, needs Docker running): `./mvnw test -Dtest="**/*IntegrationTest"`
+- E2E smoke test (real Docker image + Postgres/Redis/Mailpit + fake Stripe, needs Docker, takes minutes): `./mvnw verify -Pe2e`; backend log in `target/e2e/backend.log`
 - Run locally: `./mvnw spring-boot:run` (env vars below must be set)
 - `vendora-backend/.env` is loaded by spring-dotenv and wins over the root `.env`; stale values there override it silently.
 - IDE/local with profile `dev` only (`SPRING_PROFILES_ACTIVE=dev`): `application-dev.properties` imports `../.env` and defaults `DB_URL` to `localhost:5432/vendora_db`; mail goes to Mailpit.
@@ -73,6 +74,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - `UnpaidOrderExpiry` cancels master orders PENDING > 30 min (`app.orders.unpaid-timeout-minutes`), but first `PaymentReconciler.closeIfUnpaid` asks Stripe: charged → marked PAID, open intent/checkout → cancelled/expired so a cancelled order can't be paid. Sweep pushed out in test properties. The buyer's own `cancelOrder` does the same check first and answers ORDER_CANNOT_BE_CANCELLED when Stripe has the money (or can't be reached).
 - Schema changes = new `src/main/resources/db/migration/V<n>__*.sql`, never `ddl-auto=update`; Hibernate is `validate`, so entity and migration must match. Existing DBs are baselined at V1 (`baseline-on-migrate`).
 - Column defaults: use `@ColumnDefault`, never a `columnDefinition` with `default ...` — `ddl-auto=update` re-issues the definition as an invalid `ALTER COLUMN ... SET DATA TYPE` on every start.
+- Stock changes on sale/cancel/refund only through `IProductService.reduceStock/increaseStock` (one atomic `UPDATE` each), products in ascending id order (else deadlock). Product update with `stockQuantity: null` keeps the stock.
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
 - Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
 - `User.firstName/lastName` (nullable, 50): public names come from `utils/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.

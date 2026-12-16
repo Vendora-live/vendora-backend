@@ -39,7 +39,6 @@ import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -64,7 +63,7 @@ public class ProductServiceImpl implements IProductService {
             throw new BaseException(new ErrorMessage(MessageType.SKU_ALREADY_EXISTS, input.getSku()));
         }
 
-        Store store = storeRepository.findById(input.getStoreId())
+        Store store = storeRepository.findByIdAndOwnerId(input.getStoreId(), authenticatedUserId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.STORE_NOT_FOUND, input.getStoreId().toString())));
 
         Product product = new Product();
@@ -99,11 +98,14 @@ public class ProductServiceImpl implements IProductService {
             }
 
             String[] expectedHeader = {"name", "sku", "description", "unitPrice", "stockQuantity", "categoryId"};
-            boolean headerValid = Arrays.stream(header)
-                    .map(String::trim)
-                    .map(String::toLowerCase)
-                    .toList()
-                    .equals(Arrays.asList(expectedHeader));
+            // Excel puts an invisible BOM in front of the first column name
+            if (header.length > 0 && header[0].startsWith("\uFEFF")) {
+                header[0] = header[0].substring(1);
+            }
+            boolean headerValid = header.length == expectedHeader.length;
+            for (int i = 0; headerValid && i < expectedHeader.length; i++) {
+                headerValid = expectedHeader[i].equalsIgnoreCase(header[i].trim());
+            }
 
             if (!headerValid) {
                 throw new BaseException(new ErrorMessage(MessageType.BULK_IMPORT_INVALID_HEADER, ""));
@@ -261,7 +263,10 @@ public class ProductServiceImpl implements IProductService {
         product.setName(input.getName());
         product.setDescription(input.getDescription());
         product.setUnitPrice(input.getUnitPrice());
-        product.setStockQuantity(input.getStockQuantity());
+        // null = leave stock alone, so an open form can't overwrite sales made meanwhile
+        if (input.getStockQuantity() != null) {
+            product.setStockQuantity(input.getStockQuantity());
+        }
         product.setSku(input.getSku());
 
         if (input.getCategoryId() != null && (product.getCategory() == null || !product.getCategory().getId().equals(input.getCategoryId()))) {
@@ -301,20 +306,19 @@ public class ProductServiceImpl implements IProductService {
     @Override
     @Transactional
     public void reduceStock(Long productId, int quantity) {
-        Product product = productRepository.findById(productId).orElseThrow();
-        if (product.getStockQuantity() < quantity) {
+        if (productRepository.decreaseStock(productId, quantity) == 0) {
+            Product product = productRepository.findById(productId)
+                    .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString())));
             throw new BaseException(new ErrorMessage(MessageType.INSUFFICIENT_STOCK, product.getName()));
         }
-        product.setStockQuantity(product.getStockQuantity() - quantity);
-        productRepository.save(product);
     }
 
     @Override
     @Transactional
     public void increaseStock(Long productId, int quantity) {
-        Product product = productRepository.findById(productId).orElseThrow();
-        product.setStockQuantity(product.getStockQuantity() + quantity);
-        productRepository.save(product);
+        if (productRepository.increaseStock(productId, quantity) == 0) {
+            throw new BaseException(new ErrorMessage(MessageType.PRODUCT_NOT_FOUND, productId.toString()));
+        }
     }
 
     @Override
