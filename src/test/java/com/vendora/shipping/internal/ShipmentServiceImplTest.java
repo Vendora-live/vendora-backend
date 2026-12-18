@@ -56,7 +56,7 @@ class ShipmentServiceImplTest {
         shipment.setStatus(ShipmentStatus.IN_TRANSIT);
 
         when(shipmentRepository.findById(5L)).thenReturn(Optional.of(shipment));
-        when(shipmentRepository.findByOrderId(2L)).thenReturn(Optional.of(shipment));
+        when(shipmentRepository.findAllByOrderId(2L)).thenReturn(java.util.List.of(shipment));
         when(shipmentRepository.save(shipment)).thenReturn(shipment);
 
         shipmentService.updateStatusByAdmin(5L, ShipmentStatus.DELIVERED);
@@ -121,11 +121,40 @@ class ShipmentServiceImplTest {
 
         when(shipmentRepository.findById(5L)).thenReturn(Optional.of(shipment));
         when(shipmentRepository.save(shipment)).thenReturn(shipment);
-        when(shipmentRepository.findByOrderId(2L)).thenReturn(Optional.of(shipment));
+        when(shipmentRepository.findAllByOrderId(2L)).thenReturn(java.util.List.of(shipment));
 
         shipmentService.cancelShipment(5L);
 
         assertEquals(OrderStatus.PAID, sub.getStatus());
         assertEquals(OrderStatus.PARTIALLY_SHIPPED, master.getStatus());
+    }
+
+    @Test
+    void a_cancelled_shipment_does_not_block_delivery_of_the_sub_order() {
+        User buyer = new User();
+        buyer.setId(1L);
+        buyer.setEmail("buyer@test.com");
+        Order master = new Order();
+        master.setId(1L);
+        master.setSubOrders(new ArrayList<>());
+        Order sub = subOrder(2L, master, OrderStatus.SHIPPED, buyer);
+
+        Shipment cancelled = new Shipment();
+        cancelled.setId(4L);
+        cancelled.setOrder(sub);
+        cancelled.setStatus(ShipmentStatus.CANCELLED);
+        Shipment current = new Shipment();
+        current.setId(5L);
+        current.setOrder(sub);
+        current.setStatus(ShipmentStatus.IN_TRANSIT);
+
+        when(shipmentRepository.findById(5L)).thenReturn(Optional.of(current));
+        when(shipmentRepository.findAllByOrderId(2L)).thenReturn(java.util.List.of(cancelled, current));
+        when(shipmentRepository.save(current)).thenReturn(current);
+
+        shipmentService.updateStatusByAdmin(5L, ShipmentStatus.DELIVERED);
+
+        assertEquals(OrderStatus.DELIVERED, sub.getStatus());
+        assertNotNull(sub.getDeliveredAt());
     }
 }

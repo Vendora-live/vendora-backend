@@ -87,7 +87,8 @@ public class ShipmentServiceImpl implements IShipmentService {
         if (newStatus == ShipmentStatus.DELIVERED) {
             Order childOrder = shipment.getOrder();
 
-            boolean allDelivered = shipmentRepository.findByOrderId(childOrder.getId()).stream()
+            boolean allDelivered = shipmentRepository.findAllByOrderId(childOrder.getId()).stream()
+                    .filter(s -> s.getStatus() != ShipmentStatus.CANCELLED)
                     .allMatch(s -> s.getStatus() == ShipmentStatus.DELIVERED);
 
             childOrder.markDelivered(allDelivered);
@@ -126,7 +127,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         Order childOrder = shipment.getOrder();
 
-        boolean hasOtherActiveShipments = shipmentRepository.findByOrderId(childOrder.getId()).stream()
+        boolean hasOtherActiveShipments = shipmentRepository.findAllByOrderId(childOrder.getId()).stream()
                 .anyMatch(s -> s.getStatus() != ShipmentStatus.CANCELLED);
 
         if (!hasOtherActiveShipments) {
@@ -184,7 +185,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
     @Override
     public DtoShipment findShipmentByOrderId(Long orderId, Long userId) {
-        Shipment shipment = shipmentRepository.findByOrderId(orderId)
+        Shipment shipment = shipmentRepository.findFirstByOrderIdOrderByIdDesc(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.SHIPMENT_NOT_FOUND_FOR_ORDER_ID, orderId.toString())));
 
         verifyShipmentAccess(shipment.getOrder(), userId);
