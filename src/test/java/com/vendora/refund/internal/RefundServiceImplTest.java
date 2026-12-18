@@ -27,6 +27,7 @@ import com.vendora.notification.SseEmitterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -232,7 +233,7 @@ class RefundServiceImplTest {
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
-                .thenReturn(new BigDecimal("200.00"));
+                .thenReturn(BigDecimal.ZERO, new BigDecimal("200.00")); // before this refund, after it
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
@@ -269,7 +270,7 @@ class RefundServiceImplTest {
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
-                .thenReturn(new BigDecimal("200.00"));
+                .thenReturn(BigDecimal.ZERO, new BigDecimal("200.00")); // before this refund, after it
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
@@ -292,7 +293,7 @@ class RefundServiceImplTest {
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
-                .thenReturn(new BigDecimal("200.00"));
+                .thenReturn(BigDecimal.ZERO, new BigDecimal("200.00")); // before this refund, after it
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
@@ -407,7 +408,7 @@ class RefundServiceImplTest {
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(1L);
         when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
-                .thenReturn(new BigDecimal("200.00"));
+                .thenReturn(BigDecimal.ZERO, new BigDecimal("200.00")); // before this refund, after it
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
@@ -421,5 +422,78 @@ class RefundServiceImplTest {
 
         // subOrder has 1 item, 1 refunded → REFUNDED
         assertEquals(OrderStatus.REFUNDED, subOrder.getStatus());
+    }
+
+    // ── coupon discount and payment cap ──────────────────────────────────────
+
+    @Test
+    void createRefundRequest_amount_is_price_times_quantity_minus_the_items_discount() {
+        orderItem.setDiscountAmount(new BigDecimal("30.00")); // 100.00 x 2 - 30.00
+        when(userService.getUser(buyer.getId())).thenReturn(buyer);
+        when(orderService.findOrderItemOfUser(orderItem.getId(), buyer.getId())).thenReturn(Optional.of(orderItem));
+        when(refundRequestRepository.existsByOrderItemIdAndStatusIn(eq(orderItem.getId()), any())).thenReturn(false);
+        when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
+
+        DtoRefundRequest request = new DtoRefundRequest();
+        request.setOrderItemId(orderItem.getId());
+        request.setReason("Defective product");
+        refundService.createRefundRequest(request, buyer.getId());
+
+        ArgumentCaptor<RefundRequest> saved = ArgumentCaptor.forClass(RefundRequest.class);
+        verify(refundRequestRepository).save(saved.capture());
+        assertEquals(0, new BigDecimal("170.00").compareTo(saved.getValue().getRefundAmount()));
+    }
+
+    /** Order placed before the discount was spread over items: item discounts are 0 but the buyer paid less. */
+    @Test
+    void refundNeverExceedsPaid() throws Exception {
+        payment.setAmount(new BigDecimal("200.00")); // items worth 250.00, 50.00 coupon
+        refundRequest.setRefundAmount(new BigDecimal("150.00"));
+        RefundRequest second = new RefundRequest();
+        second.setId(2L);
+        second.setUser(buyer);
+        second.setSubOrder(subOrder);
+        second.setOrderItem(orderItem);
+        second.setRefundAmount(new BigDecimal("100.00"));
+        second.setStatus(RefundRequestStatus.PENDING);
+        RefundRequest third = new RefundRequest();
+        third.setId(3L);
+        third.setUser(buyer);
+        third.setSubOrder(subOrder);
+        third.setOrderItem(orderItem);
+        third.setRefundAmount(new BigDecimal("10.00"));
+        third.setStatus(RefundRequestStatus.PENDING);
+
+        when(refundRequestRepository.findById(1L)).thenReturn(Optional.of(refundRequest));
+        when(refundRequestRepository.findById(2L)).thenReturn(Optional.of(second));
+        when(refundRequestRepository.findById(3L)).thenReturn(Optional.of(third));
+        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
+        when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(refundRequestRepository.countRefundedBySubOrderId(subOrder.getId())).thenReturn(0L);
+        when(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()))
+                .thenReturn(BigDecimal.ZERO, new BigDecimal("150.00"), new BigDecimal("150.00"),
+                        new BigDecimal("200.00"), new BigDecimal("200.00"));
+        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
+
+        List<Long> sentCents = new ArrayList<>();
+        try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
+            mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenAnswer(inv -> {
+                sentCents.add(((RefundCreateParams) inv.getArgument(0)).getAmount());
+                return null;
+            });
+
+            refundService.approveRefund(1L, store.getId(), seller.getId());
+            refundService.approveRefund(2L, store.getId(), seller.getId());
+            BaseException ex = assertThrows(BaseException.class,
+                    () -> refundService.approveRefund(3L, store.getId(), seller.getId()));
+
+            assertEquals(MessageType.REFUND_EXCEEDS_PAYMENT, ex.getMessageType());
+        }
+
+        assertEquals(List.of(15000L, 5000L), sentCents); // 150.00, then only the 50.00 left
+        assertEquals(0, new BigDecimal("50.00").compareTo(second.getRefundAmount()));
+        assertEquals(RefundRequestStatus.PENDING, third.getStatus());
     }
 }

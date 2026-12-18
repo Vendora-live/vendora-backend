@@ -5,7 +5,6 @@ import com.vendora.coupon.dto.DtoCouponResponse;
 import com.vendora.coupon.domain.Coupon;
 import com.vendora.store.domain.Store;
 import com.vendora.coupon.domain.CouponStatus;
-import com.vendora.coupon.domain.CouponType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
@@ -23,7 +22,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -33,7 +31,6 @@ import java.util.Optional;
 public class CouponServiceImpl implements ICouponService {
 
     private final CouponRepository couponRepository;
-    private final CouponUsageRepository couponUsageRepository;
     private final CouponReservation couponReservation;
     private final IStoreService storeService;
 
@@ -90,34 +87,12 @@ public class CouponServiceImpl implements ICouponService {
 
     @Override
     public void validateApplicable(Coupon coupon, Long userId, BigDecimal storeSubtotal, String enteredCode) {
-        if (!coupon.isActive()) {
-            throw new BaseException(new ErrorMessage(MessageType.COUPON_INACTIVE, coupon.getCode()));
-        }
-        if (coupon.getExpiryDate() != null && coupon.getExpiryDate().isBefore(LocalDateTime.now())) {
-            throw new BaseException(new ErrorMessage(MessageType.COUPON_EXPIRED, coupon.getCode()));
-        }
-        if (couponReservation.isFull(coupon)) {
-            throw new BaseException(new ErrorMessage(MessageType.COUPON_USAGE_LIMIT_REACHED, coupon.getCode()));
-        }
-        if (couponUsageRepository.existsByCouponIdAndUserId(coupon.getId(), userId)) {
-            throw new BaseException(new ErrorMessage(MessageType.COUPON_ALREADY_USED, coupon.getCode()));
-        }
-
-        BigDecimal minOrder = coupon.getMinOrderAmount() != null ? coupon.getMinOrderAmount() : BigDecimal.ZERO;
-        if (storeSubtotal.compareTo(minOrder) < 0) {
-            throw new BaseException(new ErrorMessage(MessageType.COUPON_MIN_ORDER_NOT_MET, enteredCode));
-        }
+        couponReservation.validate(coupon, userId, storeSubtotal, enteredCode);
     }
 
     @Override
     public BigDecimal calculateDiscount(Coupon coupon, BigDecimal storeSubtotal) {
-        if (coupon.getType() == CouponType.PERCENTAGE) {
-            return storeSubtotal
-                    .multiply(coupon.getDiscountValue())
-                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-        } else {
-            return coupon.getDiscountValue().min(storeSubtotal);
-        }
+        return couponReservation.discount(coupon, storeSubtotal);
     }
 
     private DtoCouponResponse toDto(Coupon coupon) {

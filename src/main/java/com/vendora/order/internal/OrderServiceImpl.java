@@ -7,6 +7,7 @@ import com.vendora.notification.dto.DtoSseNotification;
 import com.vendora.account.domain.Address;
 import com.vendora.cart.domain.Cart;
 import com.vendora.cart.domain.CartItem;
+import com.vendora.order.domain.DiscountAllocator;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
 import com.vendora.payment.domain.Payment;
@@ -18,7 +19,6 @@ import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.account.IAddressService;
 import com.vendora.account.IUserService;
-import com.vendora.coupon.ICouponService;
 import com.vendora.cart.ICartService;
 import com.vendora.notification.IEmailService;
 import com.vendora.order.IOrderService;
@@ -29,6 +29,7 @@ import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.coupon.CouponReservation;
+import com.vendora.coupon.LockedCoupon;
 import com.vendora.payment.PaymentReconciler;
 import com.vendora.payment.PaymentRecords;
 import jakarta.transaction.Transactional;
@@ -58,7 +59,6 @@ public class OrderServiceImpl implements IOrderService {
     private final IStoreService storeService;
     private final PaymentRecords paymentRecords;
     private final IAddressService addressService;
-    private final ICouponService couponService;
     private final CouponReservation couponReservation;
     private final PaymentReconciler paymentReconciler;
     private final IEmailService emailService;
@@ -79,17 +79,21 @@ public class OrderServiceImpl implements IOrderService {
             throw new BaseException(new ErrorMessage(MessageType.ADDRESS_USER_MISMATCH, address.getId().toString()));
         }
 
-        BigDecimal discount = cart.getDiscountAmount() != null ? cart.getDiscountAmount() : BigDecimal.ZERO;
-        BigDecimal subtotal = cart.getTotalPrice();
-        BigDecimal grandTotal = subtotal.subtract(discount).max(BigDecimal.ZERO);
+        // Coupon first (row lock + re-check at current prices); ignored when it no longer applies to this cart.
+        LockedCoupon coupon = null;
+        if (cart.getAppliedCouponCode() != null) {
+            coupon = couponReservation.lockForOrder(cart.getAppliedCouponCode(), userId,
+                    storeId -> storeSubtotal(cart, storeId)).orElse(null);
+        }
+        Long couponStoreId = coupon != null ? coupon.storeId() : null;
+        BigDecimal couponDiscount = coupon != null
+                ? couponReservation.discount(coupon, storeSubtotal(cart, couponStoreId))
+                : BigDecimal.ZERO;
 
         Order masterOrder = new Order();
         masterOrder.setUser(cart.getUser());
         masterOrder.setOrderDate(LocalDateTime.now());
-        masterOrder.setSubtotal(subtotal);
-        masterOrder.setDiscountAmount(discount);
-        masterOrder.setGrandTotal(grandTotal);
-        masterOrder.setAppliedCouponCode(cart.getAppliedCouponCode());
+        masterOrder.setAppliedCouponCode(coupon != null ? coupon.code() : null);
         masterOrder.setSubOrders(new ArrayList<>());
         masterOrder.setAddress(address);
 
@@ -97,22 +101,32 @@ public class OrderServiceImpl implements IOrderService {
                 .collect(Collectors.groupingBy(item -> item.getProduct().getStore().getId()));
 
         List<Long> sellerIds = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal discount = BigDecimal.ZERO;
+        BigDecimal grandTotal = BigDecimal.ZERO;
 
         for (Map.Entry<Long, List<CartItem>> entry : itemsByStore.entrySet()) {
             Long storeId = entry.getKey();
             List<CartItem> storeItems = entry.getValue();
 
-            Order subOrder = createSubOrder(masterOrder, storeId, storeItems);
+            BigDecimal storeDiscount = storeId.equals(couponStoreId) ? couponDiscount : BigDecimal.ZERO;
+            Order subOrder = createSubOrder(masterOrder, storeId, storeItems, storeDiscount);
             masterOrder.getSubOrders().add(subOrder);
             sellerIds.add(subOrder.getStore().getOwner().getId());
+            subtotal = subtotal.add(subOrder.getSubtotal());
+            discount = discount.add(subOrder.getDiscountAmount());
+            grandTotal = grandTotal.add(subOrder.getGrandTotal());
         }
+
+        masterOrder.setSubtotal(subtotal);
+        masterOrder.setDiscountAmount(discount);
+        masterOrder.setGrandTotal(grandTotal);
 
         Order savedMaster = orderRepository.save(masterOrder);
 
-        if (cart.getAppliedCouponCode() != null) {
+        if (coupon != null) {
             // Counted only when paid; the reservation holds a slot of the limit until then.
-            couponService.findCoupon(cart.getAppliedCouponCode()).ifPresent(coupon ->
-                    couponReservation.reserve(coupon, cart.getUser(), savedMaster.getId()));
+            couponReservation.reserve(coupon, cart.getUser(), savedMaster.getId());
         }
 
         updateStocks(cart.getCartItems());
@@ -326,7 +340,7 @@ public class OrderServiceImpl implements IOrderService {
         orderRepository.save(order);
     }
 
-    private Order createSubOrder(Order masterOrder, Long storeId, List<CartItem> cartItems) {
+    private Order createSubOrder(Order masterOrder, Long storeId, List<CartItem> cartItems, BigDecimal discount) {
         Store store = storeService.getStore(storeId);
 
         Order subOrder = new Order();
@@ -350,8 +364,24 @@ public class OrderServiceImpl implements IOrderService {
             subTotal = subTotal.add(oi.getPrice().multiply(new BigDecimal(oi.getQuantity())));
         }
 
-        subOrder.setGrandTotal(subTotal);
+        List<BigDecimal> shares = DiscountAllocator.allocate(discount, subOrder.getOrderItems().stream()
+                .map(oi -> oi.getPrice().multiply(new BigDecimal(oi.getQuantity()))).toList());
+        for (int i = 0; i < shares.size(); i++) {
+            subOrder.getOrderItems().get(i).setDiscountAmount(shares.get(i));
+        }
+        discount = shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        subOrder.setSubtotal(subTotal);
+        subOrder.setDiscountAmount(discount);
+        subOrder.setGrandTotal(subTotal.subtract(discount).max(BigDecimal.ZERO));
         return subOrder;
+    }
+
+    private BigDecimal storeSubtotal(Cart cart, Long storeId) {
+        return cart.getCartItems().stream()
+                .filter(item -> item.getProduct().getStore().getId().equals(storeId))
+                .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private void updateStocks(List<CartItem> items) {

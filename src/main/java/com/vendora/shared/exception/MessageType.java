@@ -119,6 +119,7 @@ public enum MessageType {
     REFUND_STORE_MISMATCH("10006", "This refund request does not belong to your store."),
     REFUND_STRIPE_FAILED("10007", "Stripe refund processing failed."),
     REFUND_NOT_ITEM_OWNER("10008", "This order item does not belong to you."),
+    REFUND_EXCEEDS_PAYMENT("10009", "The refund is larger than what is left of the payment"),
 
     // Questions
     QUESTION_NOT_FOUND("11001", "Question not found."),

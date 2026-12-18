@@ -86,7 +86,8 @@ public class RefundServiceImpl implements IRefundService {
         }
 
         BigDecimal refundAmount = orderItem.getPrice()
-                .multiply(BigDecimal.valueOf(orderItem.getQuantity()));
+                .multiply(BigDecimal.valueOf(orderItem.getQuantity()))
+                .subtract(orderItem.getDiscountAmount());
 
         RefundRequest refundRequest = new RefundRequest();
         refundRequest.setUser(user);
@@ -132,6 +133,15 @@ public class RefundServiceImpl implements IRefundService {
         if (payment.getPaymentIntentId() == null) {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, refundId.toString()));
         }
+
+        // Orders from before the discount was spread over items carry item discounts of 0:
+        // never send more than what is left of the payment.
+        BigDecimal remaining = payment.getAmount()
+                .subtract(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()));
+        if (remaining.signum() <= 0) {
+            throw new BaseException(new ErrorMessage(MessageType.REFUND_EXCEEDS_PAYMENT, refundId.toString()));
+        }
+        refundRequest.setRefundAmount(refundRequest.getRefundAmount().min(remaining));
 
         try {
             Stripe.apiKey = stripeSecretKey;
