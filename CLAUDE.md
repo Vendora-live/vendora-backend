@@ -42,7 +42,7 @@ PENDING → PAID → PARTIALLY_SHIPPED → SHIPPED
                                                          → PARTIALLY_REFUNDED → REFUNDED
                                    → CANCELLED
 ```
-Master status is computed from sub-orders in `OrderServiceImpl.updateMasterOrderStatus()`. Sub-order DELIVERED sets `deliveredAt`.
+Sub-order transitions live only in `order/domain/SubOrderState` (State pattern, enum); anything else throws `ORDER_TRANSITION_NOT_ALLOWED`. `Order.status` has no setter: use `markPaid/markShipped/markShipmentsCancelled/markDelivered/markRefunded/cancel` on sub-orders (on a master only when it has no sub-orders); the master then follows via `MasterOrderStatus.from`. PARTIALLY_SHIPPED is master-only. Sub-order DELIVERED sets `deliveredAt`. Tests set a status with `OrderTestStates.withStatus`.
 
 ## Refunds
 Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe partial refund with `paymentIntentId` → REFUNDED; or REJECTED with `rejectionReason`. Sub-order status cascades to master.

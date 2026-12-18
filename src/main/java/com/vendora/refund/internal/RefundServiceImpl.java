@@ -216,41 +216,7 @@ public class RefundServiceImpl implements IRefundService {
 
         if (refundedItems == 0) return;
 
-        subOrder.setStatus(refundedItems >= totalItems ? OrderStatus.REFUNDED : OrderStatus.PARTIALLY_REFUNDED);
-
-        if (subOrder.getParentOrder() != null) {
-            updateMasterOrderStatus(subOrder.getParentOrder());
-        }
-    }
-
-    private void updateMasterOrderStatus(Order masterOrder) {
-        List<OrderStatus> activeStatuses = masterOrder.getSubOrders().stream()
-                .map(Order::getStatus)
-                .filter(s -> s != OrderStatus.CANCELLED)
-                .toList();
-
-        if (activeStatuses.isEmpty()) return;
-
-        boolean allSame = activeStatuses.stream().allMatch(s -> s == activeStatuses.get(0));
-        if (allSame) {
-            masterOrder.setStatus(activeStatuses.get(0));
-            return;
-        }
-
-        boolean anyRefunded = activeStatuses.contains(OrderStatus.REFUNDED)
-                || activeStatuses.contains(OrderStatus.PARTIALLY_REFUNDED);
-        boolean anyDelivered = activeStatuses.contains(OrderStatus.DELIVERED);
-        boolean anyShipped = activeStatuses.contains(OrderStatus.SHIPPED);
-
-        if (anyRefunded) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_REFUNDED);
-        } else if (anyDelivered) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
-        } else if (anyShipped) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
-        } else {
-            masterOrder.setStatus(OrderStatus.PENDING);
-        }
+        subOrder.markRefunded(refundedItems >= totalItems); // the master follows
     }
 
     private void updatePaymentRefundStatus(Payment payment, Order masterOrder) {

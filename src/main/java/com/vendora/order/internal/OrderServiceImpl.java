@@ -86,7 +86,6 @@ public class OrderServiceImpl implements IOrderService {
         Order masterOrder = new Order();
         masterOrder.setUser(cart.getUser());
         masterOrder.setOrderDate(LocalDateTime.now());
-        masterOrder.setStatus(OrderStatus.PENDING);
         masterOrder.setSubtotal(subtotal);
         masterOrder.setDiscountAmount(discount);
         masterOrder.setGrandTotal(grandTotal);
@@ -212,7 +211,10 @@ public class OrderServiceImpl implements IOrderService {
     /** PENDING → CANCELLED: payment failed, stock back, coupon reservation freed. */
     private void cancelUnpaid(Order order) {
         Long orderId = order.getId();
-        order.setStatus(OrderStatus.CANCELLED);
+        boolean hasSubOrders = order.getSubOrders() != null && !order.getSubOrders().isEmpty();
+        if (!hasSubOrders) {
+            order.cancel();
+        }
 
         paymentRecords.findByOrderId(orderId).ifPresent(payment -> {
             payment.setStatus(PaymentStatus.FAILED);
@@ -221,9 +223,9 @@ public class OrderServiceImpl implements IOrderService {
 
         // Restock all items of all sub-orders together so the product lock order stays ascending.
         List<OrderItem> items = new ArrayList<>();
-        if (order.getSubOrders() != null && !order.getSubOrders().isEmpty()) {
+        if (hasSubOrders) {
             for (Order subOrder : order.getSubOrders()) {
-                subOrder.setStatus(OrderStatus.CANCELLED);
+                subOrder.cancel(); // the master follows
                 items.addAll(subOrder.getOrderItems());
             }
         } else {
@@ -332,7 +334,6 @@ public class OrderServiceImpl implements IOrderService {
         subOrder.setUser(masterOrder.getUser());
         subOrder.setStore(store);
         subOrder.setOrderDate(masterOrder.getOrderDate());
-        subOrder.setStatus(OrderStatus.PENDING);
         subOrder.setOrderItems(new ArrayList<>());
         subOrder.setAddress(masterOrder.getAddress());
 
@@ -369,45 +370,6 @@ public class OrderServiceImpl implements IOrderService {
             productService.increaseStock(item.getProduct().getId(), item.getQuantity());
         }
     }
-
-    void updateMasterOrderStatus(Order masterOrder) {
-        List<OrderStatus> subStatuses = masterOrder.getSubOrders().stream()
-                .map(Order::getStatus)
-                .toList();
-
-        List<OrderStatus> activeStatuses = subStatuses.stream()
-                .filter(s -> s != OrderStatus.CANCELLED)
-                .toList();
-
-        if (activeStatuses.isEmpty()) {
-            masterOrder.setStatus(OrderStatus.CANCELLED);
-            orderRepository.save(masterOrder);
-            return;
-        }
-
-        boolean allSame = activeStatuses.stream().allMatch(s -> s == activeStatuses.get(0));
-        if (allSame) {
-            masterOrder.setStatus(activeStatuses.get(0));
-            orderRepository.save(masterOrder);
-            return;
-        }
-
-        boolean anyRefunded = activeStatuses.contains(OrderStatus.REFUNDED)
-                || activeStatuses.contains(OrderStatus.PARTIALLY_REFUNDED);
-
-        if (anyRefunded) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_REFUNDED);
-        } else if (activeStatuses.contains(OrderStatus.DELIVERED)) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
-        } else if (activeStatuses.contains(OrderStatus.SHIPPED)) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
-        } else {
-            masterOrder.setStatus(OrderStatus.PENDING);
-        }
-
-        orderRepository.save(masterOrder);
-    }
-
 
     @Override
     public void deleteForUser(Long userId) {

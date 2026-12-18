@@ -1,5 +1,6 @@
 package com.vendora.order.internal;
 
+import com.vendora.order.domain.OrderTestStates;
 import com.vendora.order.dto.DtoOrder;
 import com.vendora.account.domain.User;
 import com.vendora.catalog.domain.Product;
@@ -76,12 +77,12 @@ class OrderServiceImplTest {
         masterOrder = new Order();
         masterOrder.setId(100L);
         masterOrder.setUser(user);
-        masterOrder.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PENDING);
         masterOrder.setSubOrders(new ArrayList<>());
 
         subOrder1 = new Order();
         subOrder1.setId(1L);
-        subOrder1.setStatus(OrderStatus.PAID);
+        OrderTestStates.withStatus(subOrder1, OrderStatus.PAID);
         subOrder1.setStore(store);
         subOrder1.setParentOrder(masterOrder);
         subOrder1.setUser(user);
@@ -89,7 +90,7 @@ class OrderServiceImplTest {
 
         subOrder2 = new Order();
         subOrder2.setId(2L);
-        subOrder2.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(subOrder2, OrderStatus.PENDING);
         subOrder2.setStore(store);
         subOrder2.setParentOrder(masterOrder);
         subOrder2.setUser(user);
@@ -152,7 +153,7 @@ class OrderServiceImplTest {
         item.setProduct(product);
         item.setOrder(subOrder1);
 
-        masterOrder.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PENDING);
         masterOrder.getSubOrders().clear();
         masterOrder.getSubOrders().add(subOrder1);
         subOrder1.getOrderItems().add(item);
@@ -170,7 +171,7 @@ class OrderServiceImplTest {
 
     @Test
     void cancelOrder_throws_when_order_not_in_PENDING_status() {
-        masterOrder.setStatus(OrderStatus.PAID);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PAID);
 
         when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
 
@@ -188,7 +189,7 @@ class OrderServiceImplTest {
 
     @Test
     void cancelOrder_sets_payment_FAILED_when_payment_exists() throws Exception {
-        masterOrder.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PENDING);
         masterOrder.getSubOrders().clear();
 
         Payment payment = new Payment();
@@ -212,7 +213,7 @@ class OrderServiceImplTest {
     // Lost webhook: Stripe has the money but the order still looks PENDING here.
     @Test
     void cancelOrder_refuses_when_stripe_already_charged_the_card() throws Exception {
-        masterOrder.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PENDING);
         masterOrder.getSubOrders().clear();
         Payment payment = new Payment();
         payment.setStatus(PaymentStatus.PENDING);
@@ -232,7 +233,7 @@ class OrderServiceImplTest {
 
     @Test
     void cancelOrder_refuses_when_stripe_cannot_be_reached() throws Exception {
-        masterOrder.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PENDING);
         masterOrder.getSubOrders().clear();
         Payment payment = new Payment();
         payment.setStatus(PaymentStatus.PENDING);

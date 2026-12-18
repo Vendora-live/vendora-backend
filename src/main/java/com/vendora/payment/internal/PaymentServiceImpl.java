@@ -220,15 +220,18 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     private void confirmAllOrdersAsPaid(Order masterOrder) {
-        masterOrder.setStatus(OrderStatus.PAID);
+        boolean hasSubOrders = masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty();
+        if (!hasSubOrders) {
+            masterOrder.markPaid();
+        }
         couponReservation.confirm(masterOrder.getId());
 
         // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
         List<OrderMailItem> allItems = new ArrayList<>();
 
-        if (masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty()) {
+        if (hasSubOrders) {
             for (Order subOrder : masterOrder.getSubOrders()) {
-                subOrder.setStatus(OrderStatus.PAID);
+                subOrder.markPaid(); // the master follows
 
                 List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
                         : subOrder.getOrderItems().stream().map(PaymentServiceImpl::toMailItem).toList();

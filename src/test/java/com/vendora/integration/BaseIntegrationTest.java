@@ -1,5 +1,6 @@
 package com.vendora.integration;
 
+import com.vendora.order.domain.OrderTestStates;
 import com.vendora.account.domain.Address;
 import com.vendora.account.domain.User;
 import com.vendora.cart.domain.Cart;
@@ -184,7 +185,7 @@ public abstract class BaseIntegrationTest {
         Order order = new Order();
         order.setUser(user);
         order.setAddress(address);
-        order.setStatus(status);
+        OrderTestStates.withStatus(order, status);
         order.setGrandTotal(new BigDecimal("100.00"));
         order.setSubtotal(new BigDecimal("100.00"));
         order.setShippingCost(BigDecimal.ZERO);

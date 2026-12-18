@@ -1,5 +1,6 @@
 package com.vendora.payment.internal;
 
+import com.vendora.order.domain.OrderTestStates;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.stripe.model.PaymentIntent;
 import com.stripe.param.PaymentIntentCreateParams;
@@ -54,7 +55,7 @@ class PaymentServiceImplTest {
         order = new Order();
         order.setId(ORDER_ID);
         order.setUser(owner);
-        order.setStatus(OrderStatus.CANCELLED); // owner path stops before any Stripe call
+        OrderTestStates.withStatus(order, OrderStatus.CANCELLED); // owner path stops before any Stripe call
         lenient().when(orderService.findEntityOrderById(ORDER_ID)).thenReturn(order);
     }
 
@@ -109,7 +110,7 @@ class PaymentServiceImplTest {
     }
 
     private void pendingOrderWithOpenIntent(String intentId) {
-        order.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(order, OrderStatus.PENDING);
         order.setGrandTotal(new BigDecimal("10.00"));
         order.getUser().setEmail("buyer@test.com");
         Payment payment = new Payment();
@@ -232,5 +233,33 @@ class PaymentServiceImplTest {
                 () -> paymentService.findPaymentsByUserId(OWNER_ID, OTHER_ID, new RestPageableRequest()));
         assertUnauthorized(ex);
         verifyNoInteractions(paymentRepository);
+    }
+
+    @Test
+    void successful_payment_marks_every_sub_order_and_the_master_paid() {
+        User buyer = new User();
+        buyer.setId(OWNER_ID);
+        buyer.setEmail("buyer@test.com");
+        Order master = new Order();
+        master.setId(ORDER_ID);
+        master.setUser(buyer);
+        master.setGrandTotal(BigDecimal.TEN);
+        Order sub1 = new Order();
+        Order sub2 = new Order();
+        for (Order sub : new Order[]{sub1, sub2}) {
+            sub.setParentOrder(master);
+            master.getSubOrders().add(sub);
+        }
+        Payment payment = new Payment();
+        payment.setOrder(master);
+        when(paymentRepository.findByOrderIdAndStatus(ORDER_ID, PaymentStatus.PENDING)).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(payment)).thenReturn(payment);
+
+        paymentService.updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, "cs_1", "pi_1");
+
+        assertEquals(OrderStatus.PAID, sub1.getStatus());
+        assertEquals(OrderStatus.PAID, sub2.getStatus());
+        assertEquals(OrderStatus.PAID, master.getStatus());
+        verify(couponReservation).confirm(ORDER_ID);
     }
 }

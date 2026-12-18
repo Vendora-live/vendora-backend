@@ -1,5 +1,6 @@
 package com.vendora.refund.internal;
 
+import com.vendora.order.domain.OrderTestStates;
 import com.stripe.model.Refund;
 import com.stripe.param.RefundCreateParams;
 import com.vendora.refund.dto.DtoRefundRequest;
@@ -93,7 +94,7 @@ class RefundServiceImplTest {
         subOrder.setUser(buyer);
         subOrder.setStore(store);
         subOrder.setParentOrder(masterOrder);
-        subOrder.setStatus(OrderStatus.DELIVERED);
+        OrderTestStates.withStatus(subOrder, OrderStatus.DELIVERED);
         subOrder.setDeliveredAt(LocalDateTime.now().minusDays(3));
         subOrder.setOrderItems(new ArrayList<>());
 
@@ -192,7 +193,7 @@ class RefundServiceImplTest {
 
     @Test
     void createRefundRequest_throws_when_order_not_delivered() {
-        subOrder.setStatus(OrderStatus.SHIPPED);
+        OrderTestStates.withStatus(subOrder, OrderStatus.SHIPPED);
 
         DtoRefundRequest request = new DtoRefundRequest();
         request.setOrderItemId(orderItem.getId());
