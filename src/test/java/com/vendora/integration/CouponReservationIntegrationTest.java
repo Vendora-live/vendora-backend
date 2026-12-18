@@ -19,6 +19,7 @@ import com.vendora.coupon.internal.CouponUsageRepository;
 import com.vendora.checkout.internal.UnpaidOrderExpiry;
 import com.vendora.cart.ICartService;
 import com.vendora.order.IOrderService;
+import com.vendora.checkout.CheckoutFacade;
 import com.vendora.payment.IPaymentService;
 import com.stripe.model.PaymentIntent;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
 
     @Autowired ICartService cartService;
     @Autowired IOrderService orderService;
+    @Autowired CheckoutFacade checkoutFacade;
     @Autowired IPaymentService paymentService;
     @Autowired CouponRepository couponRepository;
     @Autowired CouponUsageRepository couponUsageRepository;
@@ -113,7 +115,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         User buyer = buyerWithCouponInCart();
         Long orderId = placeOrder(buyer);
 
-        orderService.cancelOrder(orderId, buyer.getId());
+        checkoutFacade.cancelByBuyer(orderId, buyer.getId());
 
         assertTrue(couponUsageRepository.findByOrderId(orderId).isEmpty());
         assertEquals(0, usageCount());

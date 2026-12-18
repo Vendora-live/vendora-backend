@@ -25,6 +25,9 @@ public interface ICartService {
 
     Cart findEntityCartByUserId(Long userId);
 
+    /** Same cart with a row lock (until the transaction ends); callers must be in a transaction. Never cached. */
+    Cart findEntityCartByUserIdForUpdate(Long userId);
+
     DtoCart applyCouponToCart(Long userId, String code);
 
     DtoCart removeCouponFromCart(Long userId);

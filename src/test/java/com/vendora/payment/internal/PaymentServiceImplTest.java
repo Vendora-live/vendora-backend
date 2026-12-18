@@ -1,6 +1,8 @@
 package com.vendora.payment.internal;
 
 import com.vendora.order.domain.OrderTestStates;
+import com.vendora.payment.PaidInfo;
+import com.vendora.payment.dto.DtoPayment;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.stripe.model.PaymentIntent;
 import com.stripe.param.PaymentIntentCreateParams;
@@ -13,7 +15,6 @@ import com.vendora.order.domain.OrderStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.shared.utils.RestPageableRequest;
-import com.vendora.notification.IEmailService;
 import com.vendora.order.IOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,11 +40,10 @@ class PaymentServiceImplTest {
 
     @Mock PaymentRepository paymentRepository;
     @Mock IOrderService orderService;
-    @Mock IEmailService emailService;
     @Mock PaymentMapper paymentMapper;
     @Mock com.vendora.payment.PaymentReconciler paymentReconciler;
 
-    @Mock com.vendora.coupon.CouponReservation couponReservation;
+    @Mock com.vendora.payment.PaymentCompletion paymentCompletion;
     @InjectMocks PaymentServiceImpl paymentService;
 
     private Order order;
@@ -97,6 +97,38 @@ class PaymentServiceImplTest {
     void createPaymentIntent_owner_passesOwnershipCheck() {
         BaseException ex = assertThrows(BaseException.class, () -> paymentService.createPaymentIntent(ORDER_ID, OWNER_ID));
         assertType(MessageType.ORDER_ALREADY_CANCELLED, ex);
+    }
+
+    @Test
+    void createPayment_subOrderId_isNotFoundAndNothingIsCreated() {
+        Order sub = new Order();
+        sub.setId(77L);
+        sub.setUser(order.getUser());
+        sub.setParentOrder(order);
+        OrderTestStates.withStatus(sub, OrderStatus.PENDING);
+        when(orderService.findEntityOrderById(77L)).thenReturn(sub);
+        DtoPaymentRequest r = new DtoPaymentRequest();
+        r.setOrderId(77L);
+
+        BaseException ex = assertThrows(BaseException.class, () -> paymentService.createPayment(r, OWNER_ID));
+
+        assertEquals(MessageType.ORDER_NOT_FOUND, ex.getMessageType());
+        verifyNoInteractions(paymentRepository);
+    }
+
+    @Test
+    void createPaymentIntent_subOrderId_isNotFoundAndNothingIsCreated() {
+        Order sub = new Order();
+        sub.setId(77L);
+        sub.setUser(order.getUser());
+        sub.setParentOrder(order);
+        OrderTestStates.withStatus(sub, OrderStatus.PENDING);
+        when(orderService.findEntityOrderById(77L)).thenReturn(sub);
+
+        BaseException ex = assertThrows(BaseException.class, () -> paymentService.createPaymentIntent(77L, OWNER_ID));
+
+        assertEquals(MessageType.ORDER_NOT_FOUND, ex.getMessageType());
+        verifyNoInteractions(paymentRepository);
     }
 
     // ── idempotent payment intent: one open intent per order ───────────────
@@ -236,30 +268,29 @@ class PaymentServiceImplTest {
     }
 
     @Test
-    void successful_payment_marks_every_sub_order_and_the_master_paid() {
-        User buyer = new User();
-        buyer.setId(OWNER_ID);
-        buyer.setEmail("buyer@test.com");
-        Order master = new Order();
-        master.setId(ORDER_ID);
-        master.setUser(buyer);
-        master.setGrandTotal(BigDecimal.TEN);
-        Order sub1 = new Order();
-        Order sub2 = new Order();
-        for (Order sub : new Order[]{sub1, sub2}) {
-            sub.setParentOrder(master);
-            master.getSubOrders().add(sub);
-        }
+    void successful_payment_goes_through_the_payment_completion_and_returns_the_payment() {
         Payment payment = new Payment();
-        payment.setOrder(master);
+        DtoPayment dto = new DtoPayment();
+        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.of(payment));
+        when(paymentMapper.toDto(payment)).thenReturn(dto);
+
+        DtoPayment result = paymentService.updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, "cs_1", "pi_1");
+
+        assertSame(dto, result);
+        verify(paymentCompletion).completePayment(ORDER_ID, new PaidInfo("cs_1", "pi_1"));
+    }
+
+    @Test
+    void failed_payment_only_flips_the_pending_payment_and_never_completes_the_order() {
+        Payment payment = new Payment();
+        payment.setStatus(PaymentStatus.PENDING);
         when(paymentRepository.findByOrderIdAndStatus(ORDER_ID, PaymentStatus.PENDING)).thenReturn(Optional.of(payment));
         when(paymentRepository.save(payment)).thenReturn(payment);
 
-        paymentService.updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, "cs_1", "pi_1");
+        paymentService.updatePaymentStatus(ORDER_ID, PaymentStatus.FAILED, "cs_1", null);
 
-        assertEquals(OrderStatus.PAID, sub1.getStatus());
-        assertEquals(OrderStatus.PAID, sub2.getStatus());
-        assertEquals(OrderStatus.PAID, master.getStatus());
-        verify(couponReservation).confirm(ORDER_ID);
+        assertEquals(PaymentStatus.FAILED, payment.getStatus());
+        assertEquals("cs_1", payment.getTransactionKey());
+        verifyNoInteractions(paymentCompletion);
     }
 }

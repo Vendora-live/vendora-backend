@@ -9,7 +9,6 @@ import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.payment.internal.PaymentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,17 +28,16 @@ import java.time.LocalDateTime;
 public class PaymentReconciler {
 
     private final PaymentRepository paymentRepository;
-    private final IPaymentService paymentService;
+    private final PaymentCompletion paymentCompletion;
     private final TransactionTemplate newTransaction;
 
     @Value("${stripe.secret.key:}")
     private String stripeSecretKey;
 
-    // @Lazy breaks the PaymentServiceImpl <-> PaymentReconciler cycle.
-    public PaymentReconciler(PaymentRepository paymentRepository, @Lazy IPaymentService paymentService,
+    public PaymentReconciler(PaymentRepository paymentRepository, PaymentCompletion paymentCompletion,
                              PlatformTransactionManager txManager) {
         this.paymentRepository = paymentRepository;
-        this.paymentService = paymentService;
+        this.paymentCompletion = paymentCompletion;
         this.newTransaction = new TransactionTemplate(txManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -117,7 +115,7 @@ public class PaymentReconciler {
     public void markPaid(Long orderId, String paymentIntentId) {
         log.warn("[Payment] Order {} was paid at Stripe but still PENDING here (lost webhook?) - marking paid", orderId);
         newTransaction.executeWithoutResult(status ->
-                paymentService.updatePaymentStatus(orderId, PaymentStatus.SUCCESS, null, paymentIntentId));
+                paymentCompletion.completePayment(orderId, new PaidInfo(null, paymentIntentId)));
     }
 
     /** Every 5 minutes: PENDING payments touched between 24 h and 2 min ago. */

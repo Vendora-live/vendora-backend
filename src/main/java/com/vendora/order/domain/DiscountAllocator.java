@@ -12,9 +12,9 @@ public final class DiscountAllocator {
     }
 
     /**
-     * Share per line = discount x lineTotal / sum (2 dp, rounded down). The leftover cents go to the
-     * line with the largest total (the first one on a tie). Shares sum to {@code discount} and never
-     * exceed their line total.
+     * Share per line = discount x lineTotal / sum (2 dp, rounded down). The leftover cents are handed
+     * out one at a time to the line with the largest total that still has room (the lower index on a
+     * tie). Shares sum to {@code min(discount, sum)} and never exceed their line total.
      */
     public static List<BigDecimal> allocate(BigDecimal discount, List<BigDecimal> lineTotals) {
         BigDecimal sum = lineTotals.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -30,11 +30,16 @@ public final class DiscountAllocator {
             shares.add(share);
             allocated = allocated.add(share);
         }
-        int largest = 0;
-        for (int i = 1; i < lineTotals.size(); i++) {
-            if (lineTotals.get(i).compareTo(lineTotals.get(largest)) > 0) largest = i;
+        BigDecimal cent = new BigDecimal("0.01");
+        int leftoverCents = capped.subtract(allocated).movePointRight(2).intValueExact();
+        for (int n = 0; n < leftoverCents; n++) {
+            int pick = -1;
+            for (int i = 0; i < lineTotals.size(); i++) {
+                if (shares.get(i).compareTo(lineTotals.get(i)) >= 0) continue; // line is full
+                if (pick < 0 || lineTotals.get(i).compareTo(lineTotals.get(pick)) > 0) pick = i;
+            }
+            shares.set(pick, shares.get(pick).add(cent));
         }
-        shares.set(largest, shares.get(largest).add(capped.subtract(allocated)));
         return shares;
     }
 }

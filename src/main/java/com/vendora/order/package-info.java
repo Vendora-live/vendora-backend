@@ -8,8 +8,6 @@
         "coupon",
         "notification",
         "notification :: dto",
-        "payment",
-        "payment :: domain",
         "shared",
         "store",
         "store :: domain"

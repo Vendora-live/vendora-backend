@@ -11,6 +11,7 @@ import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.cart.ICartService;
 import com.vendora.order.IOrderService;
+import com.vendora.checkout.CheckoutFacade;
 import com.vendora.catalog.IProductService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class StockConcurrencyIntegrationTest extends BaseIntegrationTest {
 
     @Autowired ICartService cartService;
     @Autowired IOrderService orderService;
+    @Autowired CheckoutFacade checkoutFacade;
     @Autowired IProductService productService;
     @Autowired JdbcTemplate jdbc;
 
@@ -220,8 +222,8 @@ class StockConcurrencyIntegrationTest extends BaseIntegrationTest {
             User fourth = buyerWithCart(a, b);
 
             List<Callable<Object>> tasks = List.of(
-                    () -> { orderService.cancelOrder(firstOrder, first.getId()); return null; },
-                    () -> { orderService.cancelOrder(secondOrder, second.getId()); return null; },
+                    () -> { checkoutFacade.cancelByBuyer(firstOrder, first.getId()); return null; },
+                    () -> { checkoutFacade.cancelByBuyer(secondOrder, second.getId()); return null; },
                     () -> placeOrder(third),
                     () -> placeOrder(fourth));
             assertNoFailures(runTogether(tasks));

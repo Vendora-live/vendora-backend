@@ -1,10 +1,8 @@
 package com.vendora.checkout.internal;
 
-import com.vendora.order.domain.Order;
-import com.vendora.payment.domain.Payment;
+import com.vendora.checkout.CheckoutFacade;
 import com.vendora.order.IOrderService;
-import com.vendora.payment.PaymentReconciler;
-import com.vendora.payment.PaymentRecords;
+import com.vendora.order.domain.Order;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,16 +13,15 @@ import java.time.LocalDateTime;
 
 /**
  * Orders still unpaid after the timeout are cancelled: stock and coupon reservation come back.
- * Stripe is asked first, so a paid order (lost webhook) is marked PAID instead, and an open
- * payment is closed so the buyer cannot pay a cancelled order.
+ * The facade asks the payment provider first, so a paid order (lost webhook) is marked PAID
+ * instead, and an open payment is closed so the buyer cannot pay a cancelled order.
  */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class UnpaidOrderExpiry {
 
-    private final PaymentRecords paymentRecords;
-    private final PaymentReconciler paymentReconciler;
+    private final CheckoutFacade checkoutFacade;
     private final IOrderService orderService;
 
     @Value("${app.orders.unpaid-timeout-minutes:30}")
@@ -36,9 +33,7 @@ public class UnpaidOrderExpiry {
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(timeoutMinutes);
         for (Order order : orderService.findUnpaidMasterOrdersBefore(cutoff)) {
             try {
-                Payment payment = paymentRecords.findByOrderId(order.getId()).orElse(null);
-                if (payment != null && !paymentReconciler.closeIfUnpaid(payment)) continue;
-                if (orderService.expireUnpaidOrder(order.getId())) {
+                if (checkoutFacade.expireIfUnpaid(order.getId())) {
                     log.info("[Order] Order {} not paid within {} min - cancelled", order.getId(), timeoutMinutes);
                 }
             } catch (Exception e) {

@@ -9,10 +9,7 @@ import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.order.domain.Order;
-import com.vendora.order.domain.OrderItem;
-import com.vendora.notification.OrderMailItem;
 import com.vendora.payment.domain.Payment;
-import com.vendora.notification.IEmailService;
 import com.vendora.order.IOrderService;
 import com.vendora.payment.IPaymentService;
 import com.vendora.shared.utils.PagerUtil;
@@ -28,7 +25,8 @@ import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.net.Webhook;
 import com.vendora.payment.dto.DtoPaymentIntentResponse;
-import com.vendora.coupon.CouponReservation;
+import com.vendora.payment.PaidInfo;
+import com.vendora.payment.PaymentCompletion;
 import com.vendora.payment.PaymentReconciler;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +37,6 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,10 +47,9 @@ public class PaymentServiceImpl implements IPaymentService {
 
     private final PaymentRepository paymentRepository;
     private final IOrderService orderService;
-    private final IEmailService emailService;
     private final PaymentMapper paymentMapper;
     private final PaymentReconciler paymentReconciler;
-    private final CouponReservation couponReservation;
+    private final PaymentCompletion paymentCompletion;
 
     @Value("${stripe.secret.key}")
     private String stripeSecretKey;
@@ -98,6 +94,9 @@ public class PaymentServiceImpl implements IPaymentService {
 
     private Order getOwnedOrder(Long orderId, Long userId) {
         Order order = orderService.findEntityOrderById(orderId);
+        if (order.getParentOrder() != null) { // payments belong to the master order only
+            throw new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString()));
+        }
         if (!order.getUser().getId().equals(userId)) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not access this order's payment."));
         }
@@ -201,6 +200,13 @@ public class PaymentServiceImpl implements IPaymentService {
     @Override
     @Transactional
     public DtoPayment updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey, String paymentIntentId) {
+        if (newStatus == PaymentStatus.SUCCESS) {
+            // Locks the order, sets the payment, marks the orders paid. A repeat delivery changes nothing.
+            paymentCompletion.completePayment(orderId, new PaidInfo(transactionKey, paymentIntentId));
+            return paymentMapper.toDto(paymentRepository.findByOrderId(orderId)
+                    .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString()))));
+        }
+
         Payment payment = paymentRepository.findByOrderIdAndStatus(orderId, PaymentStatus.PENDING)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
 
@@ -212,54 +218,7 @@ public class PaymentServiceImpl implements IPaymentService {
             payment.setPaymentIntentId(paymentIntentId);
         }
 
-        if (newStatus == PaymentStatus.SUCCESS) {
-            confirmAllOrdersAsPaid(payment.getOrder());
-        }
-
         return paymentMapper.toDto(paymentRepository.save(payment));
-    }
-
-    private void confirmAllOrdersAsPaid(Order masterOrder) {
-        boolean hasSubOrders = masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty();
-        if (!hasSubOrders) {
-            masterOrder.markPaid();
-        }
-        couponReservation.confirm(masterOrder.getId());
-
-        // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
-        List<OrderMailItem> allItems = new ArrayList<>();
-
-        if (hasSubOrders) {
-            for (Order subOrder : masterOrder.getSubOrders()) {
-                subOrder.markPaid(); // the master follows
-
-                List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
-                        : subOrder.getOrderItems().stream().map(PaymentServiceImpl::toMailItem).toList();
-                allItems.addAll(storeItems);
-
-                if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
-                    emailService.sendNewOrderNotificationToStore(
-                            subOrder.getStore().getOwner().getEmail(),
-                            masterOrder.getId().toString(),
-                            storeItems,
-                            subOrder.getStore().getOwner().getPreferredLanguage()
-                    );
-                }
-            }
-        }
-
-        emailService.sendOrderConfirmationEmail(
-                masterOrder.getUser().getEmail(),
-                masterOrder.getId().toString(),
-                masterOrder.getGrandTotal(),
-                allItems,
-                masterOrder.getUser().getPreferredLanguage()
-        );
-    }
-
-    /** Call inside the transaction (reads the product name). */
-    private static OrderMailItem toMailItem(OrderItem item) {
-        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
     }
 
     @Override

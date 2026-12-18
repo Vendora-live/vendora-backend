@@ -114,10 +114,9 @@ public class CouponReservation {
                 .filter(usage -> usage.getStatus() == CouponUsageStatus.RESERVED)
                 .ifPresent(usage -> {
                     usage.setStatus(CouponUsageStatus.USED);
-                    Coupon coupon = usage.getCoupon();
-                    coupon.setUsageCount(coupon.getUsageCount() + 1);
-                    couponRepository.save(coupon);
                     couponUsageRepository.save(usage);
+                    // Not through the entity: its in-memory count may be stale and would be flushed over the real one.
+                    couponRepository.incrementUsageCount(usage.getCoupon().getId());
                 });
     }
 

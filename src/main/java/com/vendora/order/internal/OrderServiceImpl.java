@@ -1,6 +1,5 @@
 package com.vendora.order.internal;
 
-import com.stripe.exception.StripeException;
 import com.vendora.order.dto.DtoOrderRequest;
 import com.vendora.order.dto.DtoOrder;
 import com.vendora.notification.dto.DtoSseNotification;
@@ -10,10 +9,8 @@ import com.vendora.cart.domain.CartItem;
 import com.vendora.order.domain.DiscountAllocator;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
-import com.vendora.payment.domain.Payment;
 import com.vendora.store.domain.Store;
 import com.vendora.order.domain.OrderStatus;
-import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
@@ -21,6 +18,7 @@ import com.vendora.account.IAddressService;
 import com.vendora.account.IUserService;
 import com.vendora.cart.ICartService;
 import com.vendora.notification.IEmailService;
+import com.vendora.notification.OrderMailItem;
 import com.vendora.order.IOrderService;
 import com.vendora.catalog.IProductService;
 import com.vendora.store.IStoreService;
@@ -30,8 +28,8 @@ import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.coupon.CouponReservation;
 import com.vendora.coupon.LockedCoupon;
-import com.vendora.payment.PaymentReconciler;
-import com.vendora.payment.PaymentRecords;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -57,18 +55,18 @@ public class OrderServiceImpl implements IOrderService {
     private final IProductService productService;
     private final IUserService userService;
     private final IStoreService storeService;
-    private final PaymentRecords paymentRecords;
     private final IAddressService addressService;
     private final CouponReservation couponReservation;
-    private final PaymentReconciler paymentReconciler;
     private final IEmailService emailService;
     private final OrderMapper orderMapper;
     private final SseEmitterService sseEmitterService;
+    private final EntityManager entityManager;
 
     @Override
     @Transactional
     public DtoOrder createOrder(Long userId, DtoOrderRequest request) {
-        Cart cart = cartService.findEntityCartByUserId(userId);
+        // Cart row first: a second request on the same cart waits here and then finds it empty.
+        Cart cart = cartService.findEntityCartByUserIdForUpdate(userId);
         if (cart.getCartItems().isEmpty()) {
             throw new BaseException(new ErrorMessage(MessageType.CART_IS_EMPTY, userId.toString()));
         }
@@ -181,59 +179,74 @@ public class OrderServiceImpl implements IOrderService {
     }
 
     @Override
-    @Transactional
-    public void cancelOrder(Long orderId, Long userId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
-
-        if (!order.getUser().getId().equals(userId)) {
-            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not cancel this order."));
-        }
-
-        if (!order.getStatus().equals(OrderStatus.PENDING)) {
-            throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, order.getStatus().name()));
-        }
-
-        // Ask Stripe first: a lost webhook leaves a charged order PENDING here (it gets marked
-        // PAID instead), and an open payment is closed so it can't be paid after cancelling.
-        Payment payment = paymentRecords.findByOrderId(orderId).orElse(null);
-        if (payment != null) {
-            boolean unpaid;
-            try {
-                unpaid = paymentReconciler.closeIfUnpaid(payment);
-            } catch (StripeException e) {
-                throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment check failed, try again"));
-            }
-            if (!unpaid) {
-                throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment already received"));
-            }
-        }
-
-        cancelUnpaid(order);
-        emailService.sendOrderCancellationEmail(order.getUser().getEmail(), orderId.toString(), "Your own choice", order.getUser().getPreferredLanguage());
+    @Transactional(Transactional.TxType.MANDATORY)
+    public Order lockMasterOrder(Long masterOrderId) {
+        // A sub-order id is not a master order: same answer as a missing id.
+        Order order = orderRepository.findByIdForUpdate(masterOrderId)
+                .filter(o -> o.getParentOrder() == null)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, masterOrderId.toString())));
+        // The lock query hands back an entity the persistence context already holds (Open-Session-in-View)
+        // without reading its state again: re-read it now that the row is locked.
+        entityManager.refresh(order, LockModeType.PESSIMISTIC_WRITE);
+        return order;
     }
 
     @Override
     @Transactional
-    public boolean expireUnpaidOrder(Long orderId) {
-        Order order = orderRepository.findById(orderId).orElse(null);
-        if (order == null || order.getStatus() != OrderStatus.PENDING) return false;
-        cancelUnpaid(order);
-        return true;
+    public void markPaid(Order masterOrder) {
+        boolean hasSubOrders = masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty();
+        if (!hasSubOrders) {
+            masterOrder.markPaid();
+        }
+        couponReservation.confirm(masterOrder.getId());
+
+        // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
+        List<OrderMailItem> allItems = new ArrayList<>();
+
+        if (hasSubOrders) {
+            for (Order subOrder : masterOrder.getSubOrders()) {
+                if (subOrder.getStatus() == OrderStatus.CANCELLED) {
+                    continue; // defensive: a cancelled part stays cancelled, the rest is still paid
+                }
+                subOrder.markPaid(); // the master follows
+
+                List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
+                        : subOrder.getOrderItems().stream().map(OrderServiceImpl::toMailItem).toList();
+                allItems.addAll(storeItems);
+
+                if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
+                    emailService.sendNewOrderNotificationToStore(
+                            subOrder.getStore().getOwner().getEmail(),
+                            masterOrder.getId().toString(),
+                            storeItems,
+                            subOrder.getStore().getOwner().getPreferredLanguage()
+                    );
+                }
+            }
+        }
+
+        emailService.sendOrderConfirmationEmail(
+                masterOrder.getUser().getEmail(),
+                masterOrder.getId().toString(),
+                masterOrder.getGrandTotal(),
+                allItems,
+                masterOrder.getUser().getPreferredLanguage()
+        );
     }
 
-    /** PENDING → CANCELLED: payment failed, stock back, coupon reservation freed. */
-    private void cancelUnpaid(Order order) {
+    /** Call inside the transaction (reads the product name). */
+    private static OrderMailItem toMailItem(OrderItem item) {
+        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
+    }
+
+    @Override
+    @Transactional
+    public void cancelUnpaid(Order order) {
         Long orderId = order.getId();
         boolean hasSubOrders = order.getSubOrders() != null && !order.getSubOrders().isEmpty();
         if (!hasSubOrders) {
             order.cancel();
         }
-
-        paymentRecords.findByOrderId(orderId).ifPresent(payment -> {
-            payment.setStatus(PaymentStatus.FAILED);
-            paymentRecords.save(payment);
-        });
 
         // Restock all items of all sub-orders together so the product lock order stays ascending.
         List<OrderItem> items = new ArrayList<>();
