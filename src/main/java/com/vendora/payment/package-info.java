@@ -1,8 +1,6 @@
 @ApplicationModule(allowedDependencies = {
         "account :: domain",
         "catalog :: domain",
-        "coupon",
-        "notification",
         "order",
         "order :: domain",
         "shared",

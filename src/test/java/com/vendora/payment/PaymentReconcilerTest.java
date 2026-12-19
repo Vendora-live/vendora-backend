@@ -28,13 +28,13 @@ class PaymentReconcilerTest {
     private static final Long ORDER_ID = 831L;
 
     @Mock PaymentRepository paymentRepository;
-    @Mock IPaymentService paymentService;
+    @Mock PaymentCompletion paymentCompletion;
 
     private PaymentReconciler reconciler;
 
     @BeforeEach
     void setUp() {
-        reconciler = new PaymentReconciler(paymentRepository, paymentService,
+        reconciler = new PaymentReconciler(paymentRepository, paymentCompletion,
                 mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
@@ -63,7 +63,7 @@ class PaymentReconcilerTest {
 
             assertTrue(reconciler.reconcile(pending("pi_x")));
 
-            verify(paymentService).updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, null, "pi_x");
+            verify(paymentCompletion).completePayment(ORDER_ID, new PaidInfo(null, "pi_x"));
         }
     }
 
@@ -78,7 +78,7 @@ class PaymentReconcilerTest {
             stripe.when(() -> PaymentIntent.retrieve("pi_x")).thenReturn(processing);
             assertFalse(reconciler.reconcile(pending("pi_x")));
 
-            verifyNoInteractions(paymentService);
+            verifyNoInteractions(paymentCompletion);
         }
     }
 
@@ -92,7 +92,7 @@ class PaymentReconcilerTest {
 
             assertTrue(reconciler.reconcile(pending("cs_x")));
 
-            verify(paymentService).updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, null, "pi_from_session");
+            verify(paymentCompletion).completePayment(ORDER_ID, new PaidInfo(null, "pi_from_session"));
         }
     }
 
@@ -104,7 +104,7 @@ class PaymentReconcilerTest {
             stripe.when(() -> Session.retrieve("cs_x")).thenReturn(session);
 
             assertFalse(reconciler.reconcile(pending("cs_x")));
-            verifyNoInteractions(paymentService);
+            verifyNoInteractions(paymentCompletion);
         }
     }
 
@@ -129,7 +129,7 @@ class PaymentReconcilerTest {
             assertTrue(reconciler.closeIfUnpaid(pending("pi_x")));
 
             verify(open).cancel();
-            verifyNoInteractions(paymentService);
+            verifyNoInteractions(paymentCompletion);
         }
     }
 
@@ -141,7 +141,7 @@ class PaymentReconcilerTest {
 
             assertFalse(reconciler.closeIfUnpaid(pending("pi_x")));
 
-            verify(paymentService).updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, null, "pi_x");
+            verify(paymentCompletion).completePayment(ORDER_ID, new PaidInfo(null, "pi_x"));
             verify(succeeded, never()).cancel();
         }
     }
@@ -191,7 +191,7 @@ class PaymentReconcilerTest {
 
             reconciler.sweep();
 
-            verify(paymentService).updatePaymentStatus(ORDER_ID, PaymentStatus.SUCCESS, null, "pi_x");
+            verify(paymentCompletion).completePayment(ORDER_ID, new PaidInfo(null, "pi_x"));
         }
     }
 }

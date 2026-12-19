@@ -23,10 +23,17 @@ public interface IOrderService {
 
     DtoOrder findOrderById(Long orderId, Long callerId, boolean isAdmin);
 
-    void cancelOrder(Long orderId, Long userId);
+    /**
+     * The master order row locked for update (until the transaction ends) and re-read, so status and
+     * sub-orders are current. Must run inside a transaction; a sub-order id is ORDER_NOT_FOUND.
+     */
+    Order lockMasterOrder(Long masterOrderId);
 
-    /** Cancels a still-PENDING order whose payment never came; false if it is no longer PENDING. */
-    boolean expireUnpaidOrder(Long orderId);
+    /** Paid: sub-orders (or a master without any) PAID, coupon reservation confirmed, store and buyer mails. */
+    void markPaid(Order lockedMaster);
+
+    /** PENDING -> CANCELLED: sub-orders cancelled, stock back (ascending product id), coupon reservation freed. */
+    void cancelUnpaid(Order lockedMaster);
 
     // --- CORP ---
     RestPageableEntity<DtoOrder> findOrdersByStoreId(Long storeId, Long userId, RestPageableRequest request);

@@ -13,7 +13,7 @@ import java.util.Optional;
 
 public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
     Optional<Shipment> findByTrackingNumber(String trackingNumber);
-    Optional<Shipment> findByOrderId(Long orderId);
+    Optional<Shipment> findFirstByOrderIdOrderByIdDesc(Long orderId);
 
     @Query("SELECT s FROM Shipment s WHERE s.order.user.id = :userId")
     Page<Shipment> findByUserId(Long userId, Pageable pageable);

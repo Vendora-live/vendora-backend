@@ -1,26 +1,24 @@
 package com.vendora.order.internal;
 
-import com.stripe.exception.StripeException;
 import com.vendora.order.dto.DtoOrderRequest;
 import com.vendora.order.dto.DtoOrder;
 import com.vendora.notification.dto.DtoSseNotification;
 import com.vendora.account.domain.Address;
 import com.vendora.cart.domain.Cart;
 import com.vendora.cart.domain.CartItem;
+import com.vendora.order.domain.DiscountAllocator;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
-import com.vendora.payment.domain.Payment;
 import com.vendora.store.domain.Store;
 import com.vendora.order.domain.OrderStatus;
-import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.account.IAddressService;
 import com.vendora.account.IUserService;
-import com.vendora.coupon.ICouponService;
 import com.vendora.cart.ICartService;
 import com.vendora.notification.IEmailService;
+import com.vendora.notification.OrderMailItem;
 import com.vendora.order.IOrderService;
 import com.vendora.catalog.IProductService;
 import com.vendora.store.IStoreService;
@@ -29,8 +27,9 @@ import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.coupon.CouponReservation;
-import com.vendora.payment.PaymentReconciler;
-import com.vendora.payment.PaymentRecords;
+import com.vendora.coupon.LockedCoupon;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -56,19 +55,18 @@ public class OrderServiceImpl implements IOrderService {
     private final IProductService productService;
     private final IUserService userService;
     private final IStoreService storeService;
-    private final PaymentRecords paymentRecords;
     private final IAddressService addressService;
-    private final ICouponService couponService;
     private final CouponReservation couponReservation;
-    private final PaymentReconciler paymentReconciler;
     private final IEmailService emailService;
     private final OrderMapper orderMapper;
     private final SseEmitterService sseEmitterService;
+    private final EntityManager entityManager;
 
     @Override
     @Transactional
     public DtoOrder createOrder(Long userId, DtoOrderRequest request) {
-        Cart cart = cartService.findEntityCartByUserId(userId);
+        // Cart row first: a second request on the same cart waits here and then finds it empty.
+        Cart cart = cartService.findEntityCartByUserIdForUpdate(userId);
         if (cart.getCartItems().isEmpty()) {
             throw new BaseException(new ErrorMessage(MessageType.CART_IS_EMPTY, userId.toString()));
         }
@@ -79,18 +77,21 @@ public class OrderServiceImpl implements IOrderService {
             throw new BaseException(new ErrorMessage(MessageType.ADDRESS_USER_MISMATCH, address.getId().toString()));
         }
 
-        BigDecimal discount = cart.getDiscountAmount() != null ? cart.getDiscountAmount() : BigDecimal.ZERO;
-        BigDecimal subtotal = cart.getTotalPrice();
-        BigDecimal grandTotal = subtotal.subtract(discount).max(BigDecimal.ZERO);
+        // Coupon first (row lock + re-check at current prices); ignored when it no longer applies to this cart.
+        LockedCoupon coupon = null;
+        if (cart.getAppliedCouponCode() != null) {
+            coupon = couponReservation.lockForOrder(cart.getAppliedCouponCode(), userId,
+                    storeId -> storeSubtotal(cart, storeId)).orElse(null);
+        }
+        Long couponStoreId = coupon != null ? coupon.storeId() : null;
+        BigDecimal couponDiscount = coupon != null
+                ? couponReservation.discount(coupon, storeSubtotal(cart, couponStoreId))
+                : BigDecimal.ZERO;
 
         Order masterOrder = new Order();
         masterOrder.setUser(cart.getUser());
         masterOrder.setOrderDate(LocalDateTime.now());
-        masterOrder.setStatus(OrderStatus.PENDING);
-        masterOrder.setSubtotal(subtotal);
-        masterOrder.setDiscountAmount(discount);
-        masterOrder.setGrandTotal(grandTotal);
-        masterOrder.setAppliedCouponCode(cart.getAppliedCouponCode());
+        masterOrder.setAppliedCouponCode(coupon != null ? coupon.code() : null);
         masterOrder.setSubOrders(new ArrayList<>());
         masterOrder.setAddress(address);
 
@@ -98,22 +99,32 @@ public class OrderServiceImpl implements IOrderService {
                 .collect(Collectors.groupingBy(item -> item.getProduct().getStore().getId()));
 
         List<Long> sellerIds = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal discount = BigDecimal.ZERO;
+        BigDecimal grandTotal = BigDecimal.ZERO;
 
         for (Map.Entry<Long, List<CartItem>> entry : itemsByStore.entrySet()) {
             Long storeId = entry.getKey();
             List<CartItem> storeItems = entry.getValue();
 
-            Order subOrder = createSubOrder(masterOrder, storeId, storeItems);
+            BigDecimal storeDiscount = storeId.equals(couponStoreId) ? couponDiscount : BigDecimal.ZERO;
+            Order subOrder = createSubOrder(masterOrder, storeId, storeItems, storeDiscount);
             masterOrder.getSubOrders().add(subOrder);
             sellerIds.add(subOrder.getStore().getOwner().getId());
+            subtotal = subtotal.add(subOrder.getSubtotal());
+            discount = discount.add(subOrder.getDiscountAmount());
+            grandTotal = grandTotal.add(subOrder.getGrandTotal());
         }
+
+        masterOrder.setSubtotal(subtotal);
+        masterOrder.setDiscountAmount(discount);
+        masterOrder.setGrandTotal(grandTotal);
 
         Order savedMaster = orderRepository.save(masterOrder);
 
-        if (cart.getAppliedCouponCode() != null) {
+        if (coupon != null) {
             // Counted only when paid; the reservation holds a slot of the limit until then.
-            couponService.findCoupon(cart.getAppliedCouponCode()).ifPresent(coupon ->
-                    couponReservation.reserve(coupon, cart.getUser(), savedMaster.getId()));
+            couponReservation.reserve(coupon, cart.getUser(), savedMaster.getId());
         }
 
         updateStocks(cart.getCartItems());
@@ -168,62 +179,80 @@ public class OrderServiceImpl implements IOrderService {
     }
 
     @Override
-    @Transactional
-    public void cancelOrder(Long orderId, Long userId) {
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, orderId.toString())));
-
-        if (!order.getUser().getId().equals(userId)) {
-            throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You can not cancel this order."));
-        }
-
-        if (!order.getStatus().equals(OrderStatus.PENDING)) {
-            throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, order.getStatus().name()));
-        }
-
-        // Ask Stripe first: a lost webhook leaves a charged order PENDING here (it gets marked
-        // PAID instead), and an open payment is closed so it can't be paid after cancelling.
-        Payment payment = paymentRecords.findByOrderId(orderId).orElse(null);
-        if (payment != null) {
-            boolean unpaid;
-            try {
-                unpaid = paymentReconciler.closeIfUnpaid(payment);
-            } catch (StripeException e) {
-                throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment check failed, try again"));
-            }
-            if (!unpaid) {
-                throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment already received"));
-            }
-        }
-
-        cancelUnpaid(order);
-        emailService.sendOrderCancellationEmail(order.getUser().getEmail(), orderId.toString(), "Your own choice", order.getUser().getPreferredLanguage());
+    @Transactional(Transactional.TxType.MANDATORY)
+    public Order lockMasterOrder(Long masterOrderId) {
+        // A sub-order id is not a master order: same answer as a missing id.
+        Order order = orderRepository.findByIdForUpdate(masterOrderId)
+                .filter(o -> o.getParentOrder() == null)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.ORDER_NOT_FOUND, masterOrderId.toString())));
+        // The lock query hands back an entity the persistence context already holds (Open-Session-in-View)
+        // without reading its state again: re-read it now that the row is locked.
+        entityManager.refresh(order, LockModeType.PESSIMISTIC_WRITE);
+        return order;
     }
 
     @Override
     @Transactional
-    public boolean expireUnpaidOrder(Long orderId) {
-        Order order = orderRepository.findById(orderId).orElse(null);
-        if (order == null || order.getStatus() != OrderStatus.PENDING) return false;
-        cancelUnpaid(order);
-        return true;
+    public void markPaid(Order masterOrder) {
+        boolean hasSubOrders = masterOrder.getSubOrders() != null && !masterOrder.getSubOrders().isEmpty();
+        if (!hasSubOrders) {
+            masterOrder.markPaid();
+        }
+        couponReservation.confirm(masterOrder.getId());
+
+        // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
+        List<OrderMailItem> allItems = new ArrayList<>();
+
+        if (hasSubOrders) {
+            for (Order subOrder : masterOrder.getSubOrders()) {
+                if (subOrder.getStatus() == OrderStatus.CANCELLED) {
+                    continue; // defensive: a cancelled part stays cancelled, the rest is still paid
+                }
+                subOrder.markPaid(); // the master follows
+
+                List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
+                        : subOrder.getOrderItems().stream().map(OrderServiceImpl::toMailItem).toList();
+                allItems.addAll(storeItems);
+
+                if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
+                    emailService.sendNewOrderNotificationToStore(
+                            subOrder.getStore().getOwner().getEmail(),
+                            masterOrder.getId().toString(),
+                            storeItems,
+                            subOrder.getStore().getOwner().getPreferredLanguage()
+                    );
+                }
+            }
+        }
+
+        emailService.sendOrderConfirmationEmail(
+                masterOrder.getUser().getEmail(),
+                masterOrder.getId().toString(),
+                masterOrder.getGrandTotal(),
+                allItems,
+                masterOrder.getUser().getPreferredLanguage()
+        );
     }
 
-    /** PENDING → CANCELLED: payment failed, stock back, coupon reservation freed. */
-    private void cancelUnpaid(Order order) {
-        Long orderId = order.getId();
-        order.setStatus(OrderStatus.CANCELLED);
+    /** Call inside the transaction (reads the product name). */
+    private static OrderMailItem toMailItem(OrderItem item) {
+        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
+    }
 
-        paymentRecords.findByOrderId(orderId).ifPresent(payment -> {
-            payment.setStatus(PaymentStatus.FAILED);
-            paymentRecords.save(payment);
-        });
+    @Override
+    @Transactional
+    public void cancelUnpaid(Order order) {
+        Long orderId = order.getId();
+        boolean hasSubOrders = order.getSubOrders() != null && !order.getSubOrders().isEmpty();
+        if (!hasSubOrders) {
+            order.cancel();
+        }
 
         // Restock all items of all sub-orders together so the product lock order stays ascending.
         List<OrderItem> items = new ArrayList<>();
-        if (order.getSubOrders() != null && !order.getSubOrders().isEmpty()) {
+        if (hasSubOrders) {
             for (Order subOrder : order.getSubOrders()) {
-                subOrder.setStatus(OrderStatus.CANCELLED);
+                subOrder.cancel(); // the master follows
                 items.addAll(subOrder.getOrderItems());
             }
         } else {
@@ -324,7 +353,7 @@ public class OrderServiceImpl implements IOrderService {
         orderRepository.save(order);
     }
 
-    private Order createSubOrder(Order masterOrder, Long storeId, List<CartItem> cartItems) {
+    private Order createSubOrder(Order masterOrder, Long storeId, List<CartItem> cartItems, BigDecimal discount) {
         Store store = storeService.getStore(storeId);
 
         Order subOrder = new Order();
@@ -332,7 +361,6 @@ public class OrderServiceImpl implements IOrderService {
         subOrder.setUser(masterOrder.getUser());
         subOrder.setStore(store);
         subOrder.setOrderDate(masterOrder.getOrderDate());
-        subOrder.setStatus(OrderStatus.PENDING);
         subOrder.setOrderItems(new ArrayList<>());
         subOrder.setAddress(masterOrder.getAddress());
 
@@ -349,8 +377,24 @@ public class OrderServiceImpl implements IOrderService {
             subTotal = subTotal.add(oi.getPrice().multiply(new BigDecimal(oi.getQuantity())));
         }
 
-        subOrder.setGrandTotal(subTotal);
+        List<BigDecimal> shares = DiscountAllocator.allocate(discount, subOrder.getOrderItems().stream()
+                .map(oi -> oi.getPrice().multiply(new BigDecimal(oi.getQuantity()))).toList());
+        for (int i = 0; i < shares.size(); i++) {
+            subOrder.getOrderItems().get(i).setDiscountAmount(shares.get(i));
+        }
+        discount = shares.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        subOrder.setSubtotal(subTotal);
+        subOrder.setDiscountAmount(discount);
+        subOrder.setGrandTotal(subTotal.subtract(discount).max(BigDecimal.ZERO));
         return subOrder;
+    }
+
+    private BigDecimal storeSubtotal(Cart cart, Long storeId) {
+        return cart.getCartItems().stream()
+                .filter(item -> item.getProduct().getStore().getId().equals(storeId))
+                .map(item -> item.getProduct().getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private void updateStocks(List<CartItem> items) {
@@ -369,45 +413,6 @@ public class OrderServiceImpl implements IOrderService {
             productService.increaseStock(item.getProduct().getId(), item.getQuantity());
         }
     }
-
-    void updateMasterOrderStatus(Order masterOrder) {
-        List<OrderStatus> subStatuses = masterOrder.getSubOrders().stream()
-                .map(Order::getStatus)
-                .toList();
-
-        List<OrderStatus> activeStatuses = subStatuses.stream()
-                .filter(s -> s != OrderStatus.CANCELLED)
-                .toList();
-
-        if (activeStatuses.isEmpty()) {
-            masterOrder.setStatus(OrderStatus.CANCELLED);
-            orderRepository.save(masterOrder);
-            return;
-        }
-
-        boolean allSame = activeStatuses.stream().allMatch(s -> s == activeStatuses.get(0));
-        if (allSame) {
-            masterOrder.setStatus(activeStatuses.get(0));
-            orderRepository.save(masterOrder);
-            return;
-        }
-
-        boolean anyRefunded = activeStatuses.contains(OrderStatus.REFUNDED)
-                || activeStatuses.contains(OrderStatus.PARTIALLY_REFUNDED);
-
-        if (anyRefunded) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_REFUNDED);
-        } else if (activeStatuses.contains(OrderStatus.DELIVERED)) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
-        } else if (activeStatuses.contains(OrderStatus.SHIPPED)) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
-        } else {
-            masterOrder.setStatus(OrderStatus.PENDING);
-        }
-
-        orderRepository.save(masterOrder);
-    }
-
 
     @Override
     public void deleteForUser(Long userId) {

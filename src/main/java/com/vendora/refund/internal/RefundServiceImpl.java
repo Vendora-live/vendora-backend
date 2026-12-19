@@ -86,7 +86,8 @@ public class RefundServiceImpl implements IRefundService {
         }
 
         BigDecimal refundAmount = orderItem.getPrice()
-                .multiply(BigDecimal.valueOf(orderItem.getQuantity()));
+                .multiply(BigDecimal.valueOf(orderItem.getQuantity()))
+                .subtract(orderItem.getDiscountAmount());
 
         RefundRequest refundRequest = new RefundRequest();
         refundRequest.setUser(user);
@@ -132,6 +133,15 @@ public class RefundServiceImpl implements IRefundService {
         if (payment.getPaymentIntentId() == null) {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, refundId.toString()));
         }
+
+        // Orders from before the discount was spread over items carry item discounts of 0:
+        // never send more than what is left of the payment.
+        BigDecimal remaining = payment.getAmount()
+                .subtract(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()));
+        if (remaining.signum() <= 0) {
+            throw new BaseException(new ErrorMessage(MessageType.REFUND_EXCEEDS_PAYMENT, refundId.toString()));
+        }
+        refundRequest.setRefundAmount(refundRequest.getRefundAmount().min(remaining));
 
         try {
             Stripe.apiKey = stripeSecretKey;
@@ -216,41 +226,7 @@ public class RefundServiceImpl implements IRefundService {
 
         if (refundedItems == 0) return;
 
-        subOrder.setStatus(refundedItems >= totalItems ? OrderStatus.REFUNDED : OrderStatus.PARTIALLY_REFUNDED);
-
-        if (subOrder.getParentOrder() != null) {
-            updateMasterOrderStatus(subOrder.getParentOrder());
-        }
-    }
-
-    private void updateMasterOrderStatus(Order masterOrder) {
-        List<OrderStatus> activeStatuses = masterOrder.getSubOrders().stream()
-                .map(Order::getStatus)
-                .filter(s -> s != OrderStatus.CANCELLED)
-                .toList();
-
-        if (activeStatuses.isEmpty()) return;
-
-        boolean allSame = activeStatuses.stream().allMatch(s -> s == activeStatuses.get(0));
-        if (allSame) {
-            masterOrder.setStatus(activeStatuses.get(0));
-            return;
-        }
-
-        boolean anyRefunded = activeStatuses.contains(OrderStatus.REFUNDED)
-                || activeStatuses.contains(OrderStatus.PARTIALLY_REFUNDED);
-        boolean anyDelivered = activeStatuses.contains(OrderStatus.DELIVERED);
-        boolean anyShipped = activeStatuses.contains(OrderStatus.SHIPPED);
-
-        if (anyRefunded) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_REFUNDED);
-        } else if (anyDelivered) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
-        } else if (anyShipped) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
-        } else {
-            masterOrder.setStatus(OrderStatus.PENDING);
-        }
+        subOrder.markRefunded(refundedItems >= totalItems); // the master follows
     }
 
     private void updatePaymentRefundStatus(Payment payment, Order masterOrder) {

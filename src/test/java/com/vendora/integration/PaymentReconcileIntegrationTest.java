@@ -10,7 +10,7 @@ import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.account.domain.RoleType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
-import com.vendora.order.IOrderService;
+import com.vendora.checkout.CheckoutFacade;
 import com.vendora.payment.IPaymentService;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -56,7 +56,7 @@ class PaymentReconcileIntegrationTest extends BaseIntegrationTest {
     }
 
     @Autowired
-    private IOrderService orderService;
+    private CheckoutFacade checkoutFacade;
 
     @Test
     void cancel_after_lost_webhook_is_refused_and_the_order_ends_up_paid() {
@@ -73,7 +73,7 @@ class PaymentReconcileIntegrationTest extends BaseIntegrationTest {
             stripe.when(() -> PaymentIntent.retrieve(intentId)).thenReturn(charged);
 
             BaseException ex = assertThrows(BaseException.class,
-                    () -> orderService.cancelOrder(order.getId(), buyer.getId()));
+                    () -> checkoutFacade.cancelByBuyer(order.getId(), buyer.getId()));
             assertTrue(ex.getMessage().startsWith(MessageType.ORDER_CANNOT_BE_CANCELLED.getMessage()));
         }
 

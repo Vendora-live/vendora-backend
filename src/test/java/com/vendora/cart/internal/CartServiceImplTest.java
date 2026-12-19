@@ -83,6 +83,26 @@ class CartServiceImplTest {
     // ── addItemToCart ────────────────────────────────────────────────────────
 
     @Test
+    void findEntityCartByUserIdForUpdate_reads_the_cart_with_a_row_lock() {
+        when(cartRepository.findByUserIdForUpdate(user.getId())).thenReturn(Optional.of(cart));
+
+        assertSame(cart, cartService.findEntityCartByUserIdForUpdate(user.getId()));
+        verify(cartRepository, never()).findByUserId(any());
+    }
+
+    @Test
+    void findEntityCartByUserIdForUpdate_creates_the_cart_when_the_user_has_none() {
+        when(cartRepository.findByUserIdForUpdate(user.getId())).thenReturn(Optional.empty());
+        when(userService.getUser(user.getId())).thenReturn(user);
+        when(cartRepository.save(any(Cart.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Cart created = cartService.findEntityCartByUserIdForUpdate(user.getId());
+
+        assertSame(user, created.getUser());
+        assertTrue(created.getCartItems().isEmpty());
+    }
+
+    @Test
     void addItem_adds_new_item_when_product_not_yet_in_cart() {
         when(cartRepository.findByUserId(user.getId())).thenReturn(Optional.of(cart));
         when(productService.getProduct(product.getId())).thenReturn(product);

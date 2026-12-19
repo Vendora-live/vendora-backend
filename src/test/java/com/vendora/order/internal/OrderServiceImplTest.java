@@ -1,20 +1,18 @@
 package com.vendora.order.internal;
 
+import com.vendora.order.domain.OrderTestStates;
 import com.vendora.order.dto.DtoOrder;
 import com.vendora.account.domain.User;
 import com.vendora.catalog.domain.Product;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
-import com.vendora.payment.domain.Payment;
 import com.vendora.store.domain.Store;
 import com.vendora.order.domain.OrderStatus;
-import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.account.IAddressService;
 import com.vendora.account.IUserService;
 import com.vendora.coupon.ICouponService;
-import com.vendora.payment.PaymentRecords;
 import com.vendora.store.IStoreService;
 import com.vendora.cart.ICartService;
 import com.vendora.catalog.IProductService;
@@ -36,6 +34,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,14 +46,13 @@ class OrderServiceImplTest {
     @Mock IProductService productService;
     @Mock IUserService userService;
     @Mock IStoreService storeService;
-    @Mock PaymentRecords paymentRecords;
     @Mock IAddressService addressService;
     @Mock ICouponService couponService;
     @Mock com.vendora.coupon.CouponReservation couponReservation;
-    @Mock com.vendora.payment.PaymentReconciler paymentReconciler;
     @Mock IEmailService emailService;
     @Mock OrderMapper orderMapper;
     @Mock SseEmitterService sseEmitterService;
+    @Mock jakarta.persistence.EntityManager entityManager;
 
     @InjectMocks OrderServiceImpl orderService;
 
@@ -76,12 +75,12 @@ class OrderServiceImplTest {
         masterOrder = new Order();
         masterOrder.setId(100L);
         masterOrder.setUser(user);
-        masterOrder.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(masterOrder, OrderStatus.PENDING);
         masterOrder.setSubOrders(new ArrayList<>());
 
         subOrder1 = new Order();
         subOrder1.setId(1L);
-        subOrder1.setStatus(OrderStatus.PAID);
+        OrderTestStates.withStatus(subOrder1, OrderStatus.PAID);
         subOrder1.setStore(store);
         subOrder1.setParentOrder(masterOrder);
         subOrder1.setUser(user);
@@ -89,7 +88,7 @@ class OrderServiceImplTest {
 
         subOrder2 = new Order();
         subOrder2.setId(2L);
-        subOrder2.setStatus(OrderStatus.PENDING);
+        OrderTestStates.withStatus(subOrder2, OrderStatus.PENDING);
         subOrder2.setStore(store);
         subOrder2.setParentOrder(masterOrder);
         subOrder2.setUser(user);
@@ -138,113 +137,154 @@ class OrderServiceImplTest {
         assertSame(dto, orderService.findOrderById(100L, user.getId(), false));
     }
 
-    // ── cancelOrder ──────────────────────────────────────────────────────────
+    // ── lockMasterOrder / markPaid / cancelUnpaid ────────────────────────────
 
     @Test
-    void cancelOrder_sets_status_CANCELLED_and_restocks_items() {
+    void lockMasterOrder_returns_the_row_locked_for_update() {
+        when(orderRepository.findByIdForUpdate(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
+
+        assertSame(masterOrder, orderService.lockMasterOrder(masterOrder.getId()));
+    }
+
+    @Test
+    void lockMasterOrder_re_reads_the_row_so_a_cached_entity_is_never_stale() {
+        when(orderRepository.findByIdForUpdate(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
+
+        orderService.lockMasterOrder(masterOrder.getId());
+
+        verify(entityManager).refresh(masterOrder, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Test
+    void lockMasterOrder_treats_a_sub_order_id_as_not_found() {
+        when(orderRepository.findByIdForUpdate(subOrder1.getId())).thenReturn(Optional.of(subOrder1));
+
+        BaseException ex = assertThrows(BaseException.class, () -> orderService.lockMasterOrder(subOrder1.getId()));
+
+        assertEquals(MessageType.ORDER_NOT_FOUND, ex.getMessageType());
+    }
+
+    @Test
+    void markPaid_skips_a_cancelled_sub_order_and_pays_the_others() {
+        masterOrder.setGrandTotal(BigDecimal.TEN);
+        OrderTestStates.withStatus(subOrder1, OrderStatus.CANCELLED);
+
+        orderService.markPaid(masterOrder);
+
+        assertEquals(OrderStatus.CANCELLED, subOrder1.getStatus());
+        assertEquals(OrderStatus.PAID, subOrder2.getStatus());
+        verify(couponReservation).confirm(masterOrder.getId());
+    }
+
+    @Test
+    void lockMasterOrder_throws_ORDER_NOT_FOUND_for_an_unknown_id() {
+        when(orderRepository.findByIdForUpdate(5L)).thenReturn(Optional.empty());
+
+        BaseException ex = assertThrows(BaseException.class, () -> orderService.lockMasterOrder(5L));
+        assertEquals(MessageType.ORDER_NOT_FOUND, ex.getMessageType());
+    }
+
+    @Test
+    void markPaid_marks_every_sub_order_and_the_master_paid_and_confirms_the_coupon() {
+        masterOrder.setGrandTotal(BigDecimal.TEN);
+        OrderTestStates.withStatus(subOrder1, OrderStatus.PENDING);
+
+        orderService.markPaid(masterOrder);
+
+        assertEquals(OrderStatus.PAID, subOrder1.getStatus());
+        assertEquals(OrderStatus.PAID, subOrder2.getStatus());
+        assertEquals(OrderStatus.PAID, masterOrder.getStatus());
+        verify(couponReservation).confirm(masterOrder.getId());
+    }
+
+    @Test
+    void markPaid_mails_each_store_once_and_the_buyer_once() {
+        masterOrder.setGrandTotal(BigDecimal.TEN);
+        OrderTestStates.withStatus(subOrder1, OrderStatus.PENDING);
+        sellerOfSubOrders().setEmail("seller@test.com");
         Product product = new Product();
-        product.setId(1L);
+        product.setName("Mouse");
+        subOrder1.getOrderItems().add(orderItem(product, 2));
 
-        OrderItem item = new OrderItem();
-        item.setId(1L);
-        item.setQuantity(2);
-        item.setPrice(BigDecimal.TEN);
-        item.setProduct(product);
-        item.setOrder(subOrder1);
+        orderService.markPaid(masterOrder);
 
-        masterOrder.setStatus(OrderStatus.PENDING);
+        verify(emailService, times(2)).sendNewOrderNotificationToStore(eq("seller@test.com"),
+                eq("100"), anyList(), any());
+        ArgumentCaptor<List<com.vendora.notification.OrderMailItem>> items = ArgumentCaptor.forClass(List.class);
+        verify(emailService, times(1)).sendOrderConfirmationEmail(eq("buyer@test.com"), eq("100"),
+                eq(BigDecimal.TEN), items.capture(), any());
+        assertEquals(1, items.getValue().size());
+        assertEquals("Mouse", items.getValue().get(0).productName());
+    }
+
+    @Test
+    void markPaid_marks_a_master_without_sub_orders_paid_itself() {
         masterOrder.getSubOrders().clear();
-        masterOrder.getSubOrders().add(subOrder1);
-        subOrder1.getOrderItems().add(item);
+        masterOrder.setGrandTotal(BigDecimal.TEN);
 
-        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.empty());
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        doNothing().when(emailService).sendOrderCancellationEmail(any(), any(), any(), any());
+        orderService.markPaid(masterOrder);
 
-        orderService.cancelOrder(masterOrder.getId(), user.getId());
+        assertEquals(OrderStatus.PAID, masterOrder.getStatus());
+        verify(couponReservation).confirm(masterOrder.getId());
+        verify(emailService).sendOrderConfirmationEmail(eq("buyer@test.com"), eq("100"), eq(BigDecimal.TEN), eq(List.of()), any());
+        verify(emailService, never()).sendNewOrderNotificationToStore(any(), any(), any(), any());
+    }
+
+    @Test
+    void cancelUnpaid_cancels_sub_orders_restocks_in_ascending_product_order_and_frees_the_coupon() {
+        Product p5 = new Product();
+        p5.setId(5L);
+        Product p2 = new Product();
+        p2.setId(2L);
+        subOrder1.getOrderItems().add(orderItem(p5, 3));
+        subOrder2.getOrderItems().add(orderItem(p2, 1));
+        OrderTestStates.withStatus(subOrder1, OrderStatus.PENDING);
+
+        orderService.cancelUnpaid(masterOrder);
 
         assertEquals(OrderStatus.CANCELLED, masterOrder.getStatus());
-        verify(productService).increaseStock(product.getId(), item.getQuantity());
+        org.mockito.InOrder order = inOrder(productService, couponReservation);
+        order.verify(productService).increaseStock(2L, 1);
+        order.verify(productService).increaseStock(5L, 3);
+        order.verify(couponReservation).release(masterOrder.getId());
+        verify(orderRepository).save(masterOrder);
+        verifyNoInteractions(emailService);
     }
 
     @Test
-    void cancelOrder_throws_when_order_not_in_PENDING_status() {
-        masterOrder.setStatus(OrderStatus.PAID);
-
-        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-
-        assertThrows(BaseException.class, () ->
-                orderService.cancelOrder(masterOrder.getId(), user.getId()));
-    }
-
-    @Test
-    void cancelOrder_throws_when_user_does_not_own_order() {
-        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-
-        assertThrows(BaseException.class, () ->
-                orderService.cancelOrder(masterOrder.getId(), 999L));
-    }
-
-    @Test
-    void cancelOrder_sets_payment_FAILED_when_payment_exists() throws Exception {
-        masterOrder.setStatus(OrderStatus.PENDING);
+    void cancelUnpaid_cancels_a_master_without_sub_orders_itself() {
         masterOrder.getSubOrders().clear();
+        Product p = new Product();
+        p.setId(7L);
+        masterOrder.setOrderItems(new ArrayList<>(List.of(orderItem(p, 4))));
 
-        Payment payment = new Payment();
-        payment.setId(1L);
-        payment.setStatus(PaymentStatus.PENDING);
+        orderService.cancelUnpaid(masterOrder);
 
-        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
-        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
-        doNothing().when(emailService).sendOrderCancellationEmail(any(), any(), any(), any());
-        when(paymentReconciler.closeIfUnpaid(payment)).thenReturn(true);
-
-        orderService.cancelOrder(masterOrder.getId(), user.getId());
-
-        assertEquals(PaymentStatus.FAILED, payment.getStatus());
-        verify(paymentRecords).save(payment);
-        verify(paymentReconciler).closeIfUnpaid(payment); // open Stripe payment closed first
+        assertEquals(OrderStatus.CANCELLED, masterOrder.getStatus());
+        verify(productService).increaseStock(7L, 4);
     }
 
-    // Lost webhook: Stripe has the money but the order still looks PENDING here.
-    @Test
-    void cancelOrder_refuses_when_stripe_already_charged_the_card() throws Exception {
-        masterOrder.setStatus(OrderStatus.PENDING);
-        masterOrder.getSubOrders().clear();
-        Payment payment = new Payment();
-        payment.setStatus(PaymentStatus.PENDING);
-
-        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
-        when(paymentReconciler.closeIfUnpaid(payment)).thenReturn(false); // marked PAID instead
-
-        BaseException ex = assertThrows(BaseException.class, () ->
-                orderService.cancelOrder(masterOrder.getId(), user.getId()));
-
-        assertTrue(ex.getMessage().startsWith(MessageType.ORDER_CANNOT_BE_CANCELLED.getMessage()));
-        assertEquals(OrderStatus.PENDING, masterOrder.getStatus());
-        assertEquals(PaymentStatus.PENDING, payment.getStatus());
-        verifyNoInteractions(productService, emailService, couponReservation);
+    private OrderItem orderItem(Product product, int quantity) {
+        OrderItem item = new OrderItem();
+        item.setProduct(product);
+        item.setQuantity(quantity);
+        item.setPrice(BigDecimal.TEN);
+        return item;
     }
 
+    // ── createOrder ──────────────────────────────────────────────────────────
+
     @Test
-    void cancelOrder_refuses_when_stripe_cannot_be_reached() throws Exception {
-        masterOrder.setStatus(OrderStatus.PENDING);
-        masterOrder.getSubOrders().clear();
-        Payment payment = new Payment();
-        payment.setStatus(PaymentStatus.PENDING);
+    void createOrder_locks_the_cart_row_first_so_a_double_click_cannot_make_two_orders() {
+        com.vendora.cart.domain.Cart cart = new com.vendora.cart.domain.Cart();
+        cart.setCartItems(new ArrayList<>());
+        when(cartService.findEntityCartByUserIdForUpdate(1L)).thenReturn(cart);
 
-        when(orderRepository.findById(masterOrder.getId())).thenReturn(Optional.of(masterOrder));
-        when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
-        when(paymentReconciler.closeIfUnpaid(payment))
-                .thenThrow(new com.stripe.exception.ApiConnectionException("stripe down"));
+        BaseException ex = assertThrows(BaseException.class,
+                () -> orderService.createOrder(1L, new com.vendora.order.dto.DtoOrderRequest()));
 
-        assertThrows(BaseException.class, () ->
-                orderService.cancelOrder(masterOrder.getId(), user.getId()));
-        assertEquals(OrderStatus.PENDING, masterOrder.getStatus());
+        assertEquals(MessageType.CART_IS_EMPTY, ex.getMessageType());
+        verify(cartService, never()).findEntityCartByUserId(any());
     }
 
     // ── findOrderById ownership ─────────────────────────────────────────────

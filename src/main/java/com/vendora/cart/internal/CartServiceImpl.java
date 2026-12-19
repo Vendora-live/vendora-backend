@@ -196,6 +196,13 @@ public class CartServiceImpl implements ICartService {
                 });
     }
 
+    @Override
+    @Transactional
+    public Cart findEntityCartByUserIdForUpdate(Long userId) {
+        return cartRepository.findByUserIdForUpdate(userId)
+                .orElseGet(() -> findEntityCartByUserId(userId));
+    }
+
     private Cart getCart(Long userId) {
         return cartRepository.findByUserId(userId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.USER_NOT_FOUND, userId.toString())));

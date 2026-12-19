@@ -68,9 +68,7 @@ public class ShipmentServiceImpl implements IShipmentService {
         shipment.setUpdatedAt(LocalDateTime.now());
         shipment.setEstimatedDeliveryDate(LocalDateTime.now().plusDays(3));
 
-        childOrder.setStatus(OrderStatus.SHIPPED);
-
-        updateMasterStatus(childOrder.getParentOrder());
+        childOrder.markShipped();
 
         emailService.sendShipmentCreatedEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), trackingNumber, "UPS", childOrder.getUser().getPreferredLanguage());
 
@@ -89,18 +87,15 @@ public class ShipmentServiceImpl implements IShipmentService {
         if (newStatus == ShipmentStatus.DELIVERED) {
             Order childOrder = shipment.getOrder();
 
-            boolean allDelivered = shipmentRepository.findByOrderId(childOrder.getId()).stream()
+            boolean allDelivered = shipmentRepository.findAllByOrderId(childOrder.getId()).stream()
+                    .filter(s -> s.getStatus() != ShipmentStatus.CANCELLED)
                     .allMatch(s -> s.getStatus() == ShipmentStatus.DELIVERED);
 
-            if (allDelivered) {
-                childOrder.setStatus(OrderStatus.DELIVERED);
-                childOrder.setDeliveredAt(LocalDateTime.now());
-                emailService.sendOrderDeliveredEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), childOrder.getUser().getPreferredLanguage());
-            } else {
-                childOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
-            }
+            childOrder.markDelivered(allDelivered);
 
-            updateMasterStatus(childOrder.getParentOrder());
+            if (allDelivered) {
+                emailService.sendOrderDeliveredEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), childOrder.getUser().getPreferredLanguage());
+            }
         }
 
         return shipmentMapper.toDto(shipmentRepository.save(shipment));
@@ -132,12 +127,11 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         Order childOrder = shipment.getOrder();
 
-        boolean hasOtherActiveShipments = shipmentRepository.findByOrderId(childOrder.getId()).stream()
+        boolean hasOtherActiveShipments = shipmentRepository.findAllByOrderId(childOrder.getId()).stream()
                 .anyMatch(s -> s.getStatus() != ShipmentStatus.CANCELLED);
 
         if (!hasOtherActiveShipments) {
-            childOrder.setStatus(OrderStatus.PAID);
-            updateMasterStatus(childOrder.getParentOrder());
+            childOrder.markShipmentsCancelled();
         }
 
         return shipmentMapper.toDto(canceledShipment);
@@ -191,7 +185,7 @@ public class ShipmentServiceImpl implements IShipmentService {
 
     @Override
     public DtoShipment findShipmentByOrderId(Long orderId, Long userId) {
-        Shipment shipment = shipmentRepository.findByOrderId(orderId)
+        Shipment shipment = shipmentRepository.findFirstByOrderIdOrderByIdDesc(orderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.SHIPMENT_NOT_FOUND_FOR_ORDER_ID, orderId.toString())));
 
         verifyShipmentAccess(shipment.getOrder(), userId);
@@ -208,28 +202,6 @@ public class ShipmentServiceImpl implements IShipmentService {
 
         if (!isAdmin && !isBuyer && !isSeller) {
             throw new BaseException(new ErrorMessage(MessageType.UNAUTHORIZED, "You do not have permission to view this shipping information."));
-        }
-    }
-
-    private void updateMasterStatus(Order masterOrder) {
-        if (masterOrder == null) return;
-
-        List<Order> subOrders = masterOrder.getSubOrders();
-
-        boolean allDelivered = subOrders.stream().allMatch(o -> o.getStatus() == OrderStatus.DELIVERED);
-        boolean anyDelivered = subOrders.stream().anyMatch(o -> o.getStatus() == OrderStatus.DELIVERED || o.getStatus() == OrderStatus.PARTIALLY_DELIVERED);
-
-        boolean allShipped = subOrders.stream().allMatch(o -> o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.DELIVERED);
-        boolean anyShipped = subOrders.stream().anyMatch(o -> o.getStatus() == OrderStatus.SHIPPED || o.getStatus() == OrderStatus.PARTIALLY_SHIPPED);
-
-        if (allDelivered) {
-            masterOrder.setStatus(OrderStatus.DELIVERED);
-        } else if (anyDelivered) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_DELIVERED);
-        } else if (allShipped) {
-            masterOrder.setStatus(OrderStatus.SHIPPED);
-        } else if (anyShipped) {
-            masterOrder.setStatus(OrderStatus.PARTIALLY_SHIPPED);
         }
     }
 

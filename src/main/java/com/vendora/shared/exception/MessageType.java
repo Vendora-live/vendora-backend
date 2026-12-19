@@ -68,6 +68,7 @@ public enum MessageType {
     ORDER_CANNOT_BE_CANCELLED("6002", "This order can not be cancelled"),
     ORDER_ALREADY_CANCELLED("6003", "Order is already cancelled"),
     ORDER_ITEM_NOT_FOUND("6004", "Order item not found in this order"),
+    ORDER_TRANSITION_NOT_ALLOWED("6005", "This order status change is not allowed"),
 
     // Payment
     PAYMENT_ALREADY_COMPLETED("7001", "Payment is already completed"),
@@ -118,6 +119,7 @@ public enum MessageType {
     REFUND_STORE_MISMATCH("10006", "This refund request does not belong to your store."),
     REFUND_STRIPE_FAILED("10007", "Stripe refund processing failed."),
     REFUND_NOT_ITEM_OWNER("10008", "This order item does not belong to you."),
+    REFUND_EXCEEDS_PAYMENT("10009", "The refund is larger than what is left of the payment"),
 
     // Questions
     QUESTION_NOT_FOUND("11001", "Question not found."),

@@ -5,6 +5,7 @@ import com.vendora.account.domain.User;
 import com.vendora.shared.BaseEntity;
 import com.vendora.store.domain.Store;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -28,7 +29,8 @@ public class Order extends BaseEntity {
     private Long id;
 
     @Enumerated(EnumType.STRING)
-    private OrderStatus status;
+    @Setter(AccessLevel.NONE)
+    private OrderStatus status = OrderStatus.PENDING;
 
     @Column(precision = 10, scale = 2)
     private BigDecimal grandTotal;
@@ -71,4 +73,49 @@ public class Order extends BaseEntity {
 
     @Column(precision = 10, scale = 2)
     private BigDecimal subtotal;
+
+    // --- status transitions: SubOrderState decides, the parent master order follows ---
+
+    public void markPaid() {
+        transition(SubOrderState::pay);
+    }
+
+    public void markShipped() {
+        transition(SubOrderState::ship);
+    }
+
+    /** Last shipment cancelled: back to PAID. */
+    public void markShipmentsCancelled() {
+        transition(SubOrderState::unship);
+    }
+
+    public void markDelivered(boolean allShipments) {
+        transition(state -> state.deliver(allShipments));
+        if (status == OrderStatus.DELIVERED) {
+            deliveredAt = LocalDateTime.now();
+        }
+    }
+
+    public void markRefunded(boolean allItems) {
+        transition(state -> state.refund(allItems));
+    }
+
+    public void cancel() {
+        transition(SubOrderState::cancel);
+    }
+
+    private void transition(java.util.function.Function<SubOrderState, OrderStatus> operation) {
+        if (subOrders != null && !subOrders.isEmpty()) {
+            throw new IllegalStateException("Order " + id + " has sub-orders: change the status on the sub-orders");
+        }
+        status = operation.apply(SubOrderState.of(status));
+        if (parentOrder != null) {
+            parentOrder.recomputeFromSubOrders();
+        }
+    }
+
+    /** protected, not private: parentOrder may be a lazy Hibernate proxy, which only forwards non-private calls. */
+    protected void recomputeFromSubOrders() {
+        status = MasterOrderStatus.from(subOrders.stream().map(Order::getStatus).toList());
+    }
 }
