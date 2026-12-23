@@ -16,12 +16,9 @@ import com.vendora.coupon.ICouponService;
 import com.vendora.store.IStoreService;
 import com.vendora.cart.ICartService;
 import com.vendora.catalog.IProductService;
-import com.vendora.notification.IEmailService;
-import com.vendora.notification.SseEmitterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -34,8 +31,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,9 +44,8 @@ class OrderServiceImplTest {
     @Mock IAddressService addressService;
     @Mock ICouponService couponService;
     @Mock com.vendora.coupon.CouponReservation couponReservation;
-    @Mock IEmailService emailService;
+    @Mock org.springframework.context.ApplicationEventPublisher events;
     @Mock OrderMapper orderMapper;
-    @Mock SseEmitterService sseEmitterService;
     @Mock jakarta.persistence.EntityManager entityManager;
 
     @InjectMocks OrderServiceImpl orderService;
@@ -198,23 +192,14 @@ class OrderServiceImplTest {
     }
 
     @Test
-    void markPaid_mails_each_store_once_and_the_buyer_once() {
-        masterOrder.setGrandTotal(BigDecimal.TEN);
+    void markPaid_publishes_one_event_with_the_master_order_id() {
         OrderTestStates.withStatus(subOrder1, OrderStatus.PENDING);
-        sellerOfSubOrders().setEmail("seller@test.com");
-        Product product = new Product();
-        product.setName("Mouse");
-        subOrder1.getOrderItems().add(orderItem(product, 2));
 
         orderService.markPaid(masterOrder);
 
-        verify(emailService, times(2)).sendNewOrderNotificationToStore(eq("seller@test.com"),
-                eq("100"), anyList(), any());
-        ArgumentCaptor<List<com.vendora.notification.OrderMailItem>> items = ArgumentCaptor.forClass(List.class);
-        verify(emailService, times(1)).sendOrderConfirmationEmail(eq("buyer@test.com"), eq("100"),
-                eq(BigDecimal.TEN), items.capture(), any());
-        assertEquals(1, items.getValue().size());
-        assertEquals("Mouse", items.getValue().get(0).productName());
+        verify(events, times(1)).publishEvent(argThat((com.vendora.order.OrderPaid e) -> e.masterOrderId().equals(100L)
+                && e.eventId() != null && e.occurredAt() != null));
+        verifyNoMoreInteractions(events);
     }
 
     @Test
@@ -226,8 +211,7 @@ class OrderServiceImplTest {
 
         assertEquals(OrderStatus.PAID, masterOrder.getStatus());
         verify(couponReservation).confirm(masterOrder.getId());
-        verify(emailService).sendOrderConfirmationEmail(eq("buyer@test.com"), eq("100"), eq(BigDecimal.TEN), eq(List.of()), any());
-        verify(emailService, never()).sendNewOrderNotificationToStore(any(), any(), any(), any());
+        verify(events).publishEvent(any(com.vendora.order.OrderPaid.class));
     }
 
     @Test
@@ -240,7 +224,7 @@ class OrderServiceImplTest {
         subOrder2.getOrderItems().add(orderItem(p2, 1));
         OrderTestStates.withStatus(subOrder1, OrderStatus.PENDING);
 
-        orderService.cancelUnpaid(masterOrder);
+        orderService.cancelUnpaid(masterOrder, com.vendora.order.CancelReason.UNPAID_TIMEOUT);
 
         assertEquals(OrderStatus.CANCELLED, masterOrder.getStatus());
         org.mockito.InOrder order = inOrder(productService, couponReservation);
@@ -248,7 +232,8 @@ class OrderServiceImplTest {
         order.verify(productService).increaseStock(5L, 3);
         order.verify(couponReservation).release(masterOrder.getId());
         verify(orderRepository).save(masterOrder);
-        verifyNoInteractions(emailService);
+        verify(events).publishEvent(argThat((com.vendora.order.OrderCancelled e) -> e.masterOrderId().equals(100L)
+                && e.reason() == com.vendora.order.CancelReason.UNPAID_TIMEOUT && e.eventId() != null));
     }
 
     @Test
@@ -258,7 +243,7 @@ class OrderServiceImplTest {
         p.setId(7L);
         masterOrder.setOrderItems(new ArrayList<>(List.of(orderItem(p, 4))));
 
-        orderService.cancelUnpaid(masterOrder);
+        orderService.cancelUnpaid(masterOrder, com.vendora.order.CancelReason.UNPAID_TIMEOUT);
 
         assertEquals(OrderStatus.CANCELLED, masterOrder.getStatus());
         verify(productService).increaseStock(7L, 4);

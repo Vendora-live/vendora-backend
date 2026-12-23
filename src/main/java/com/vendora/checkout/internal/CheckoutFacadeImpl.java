@@ -2,7 +2,7 @@ package com.vendora.checkout.internal;
 
 import com.stripe.exception.StripeException;
 import com.vendora.checkout.CheckoutFacade;
-import com.vendora.notification.IEmailService;
+import com.vendora.order.CancelReason;
 import com.vendora.order.IOrderService;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderStatus;
@@ -34,17 +34,15 @@ class CheckoutFacadeImpl implements CheckoutFacade {
     private final IOrderService orderService;
     private final PaymentRecords paymentRecords;
     private final PaymentReconciler paymentReconciler;
-    private final IEmailService emailService;
     private final PaymentCompletion paymentCompletion;
     private final TransactionTemplate transaction;
 
     CheckoutFacadeImpl(IOrderService orderService, PaymentRecords paymentRecords,
-                       PaymentReconciler paymentReconciler, IEmailService emailService,
+                       PaymentReconciler paymentReconciler,
                        PaymentCompletion paymentCompletion, PlatformTransactionManager txManager) {
         this.orderService = orderService;
         this.paymentRecords = paymentRecords;
         this.paymentReconciler = paymentReconciler;
-        this.emailService = emailService;
         this.paymentCompletion = paymentCompletion;
         this.transaction = new TransactionTemplate(txManager);
     }
@@ -84,16 +82,13 @@ class CheckoutFacadeImpl implements CheckoutFacade {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment already received"));
         }
 
-        // Plain values for the @Async mail, read inside the transaction.
-        String[] buyer = transaction.execute(status -> {
+        transaction.executeWithoutResult(status -> {
             Order locked = orderService.lockMasterOrder(masterOrderId);
             if (locked.getStatus() != OrderStatus.PENDING) {
                 throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, locked.getStatus().name()));
             }
-            cancelLocked(locked);
-            return new String[]{locked.getUser().getEmail(), locked.getUser().getPreferredLanguage()};
+            cancelLocked(locked, CancelReason.BUYER);
         });
-        emailService.sendOrderCancellationEmail(buyer[0], masterOrderId.toString(), "Your own choice", buyer[1]);
     }
 
     @Override
@@ -111,7 +106,7 @@ class CheckoutFacadeImpl implements CheckoutFacade {
             if (locked.getStatus() != OrderStatus.PENDING) {
                 return false;
             }
-            cancelLocked(locked);
+            cancelLocked(locked, CancelReason.UNPAID_TIMEOUT);
             return true;
         }));
     }
@@ -122,8 +117,8 @@ class CheckoutFacadeImpl implements CheckoutFacade {
         return payment == null || paymentReconciler.closeIfUnpaid(payment);
     }
 
-    private void cancelLocked(Order locked) {
-        orderService.cancelUnpaid(locked);
+    private void cancelLocked(Order locked, CancelReason reason) {
+        orderService.cancelUnpaid(locked, reason);
         paymentRecords.markFailed(locked.getId());
     }
 }

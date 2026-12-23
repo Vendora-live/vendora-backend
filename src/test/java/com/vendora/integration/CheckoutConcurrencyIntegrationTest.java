@@ -43,9 +43,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -296,7 +296,7 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
         long waitedMs = holdLockThenRunOther(orderId,
                 () -> {
                     Order locked = orderService.lockMasterOrder(orderId);
-                    orderService.cancelUnpaid(locked);
+                    orderService.cancelUnpaid(locked, com.vendora.order.CancelReason.BUYER);
                     paymentRecords.markFailed(orderId);
                 },
                 () -> {
@@ -388,9 +388,9 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
         assertEquals(PaymentStatus.SUCCESS, paymentOf(orderId).getStatus());
         assertEquals(CouponUsageStatus.USED, couponUsageRepository.findByOrderId(orderId).orElseThrow().getStatus());
         assertEquals(1, usageCount(coupon));
-        verify(emailService, times(1)).sendOrderConfirmationEmail(eq(buyer.getEmail()), eq(orderId.toString()),
-                any(), anyList(), any());
-        verify(emailService, times(1)).sendNewOrderNotificationToStore(eq(seller.getEmail()), eq(orderId.toString()),
-                anyList(), any());
+        verify(mailTransport, after(500).times(1)).send(argThat(m -> m.to().equals(buyer.getEmail())
+                && m.key().contains(":order-confirmation:")));
+        verify(mailTransport, timeout(5000).times(1)).send(argThat(m -> m.to().equals(seller.getEmail())
+                && m.subject().contains("#" + orderId + " ")));
     }
 }

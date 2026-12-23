@@ -2,7 +2,6 @@ package com.vendora.order.internal;
 
 import com.vendora.order.dto.DtoOrderRequest;
 import com.vendora.order.dto.DtoOrder;
-import com.vendora.notification.dto.DtoSseNotification;
 import com.vendora.account.domain.Address;
 import com.vendora.cart.domain.Cart;
 import com.vendora.cart.domain.CartItem;
@@ -17,12 +16,12 @@ import com.vendora.shared.exception.MessageType;
 import com.vendora.account.IAddressService;
 import com.vendora.account.IUserService;
 import com.vendora.cart.ICartService;
-import com.vendora.notification.IEmailService;
-import com.vendora.notification.OrderMailItem;
+import com.vendora.order.CancelReason;
 import com.vendora.order.IOrderService;
+import com.vendora.order.OrderCancelled;
+import com.vendora.order.OrderPaid;
 import com.vendora.catalog.IProductService;
 import com.vendora.store.IStoreService;
-import com.vendora.notification.SseEmitterService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
@@ -32,6 +31,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -57,9 +57,8 @@ public class OrderServiceImpl implements IOrderService {
     private final IStoreService storeService;
     private final IAddressService addressService;
     private final CouponReservation couponReservation;
-    private final IEmailService emailService;
+    private final ApplicationEventPublisher events;
     private final OrderMapper orderMapper;
-    private final SseEmitterService sseEmitterService;
     private final EntityManager entityManager;
 
     @Override
@@ -98,7 +97,6 @@ public class OrderServiceImpl implements IOrderService {
         Map<Long, List<CartItem>> itemsByStore = cart.getCartItems().stream()
                 .collect(Collectors.groupingBy(item -> item.getProduct().getStore().getId()));
 
-        List<Long> sellerIds = new ArrayList<>();
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal discount = BigDecimal.ZERO;
         BigDecimal grandTotal = BigDecimal.ZERO;
@@ -110,7 +108,6 @@ public class OrderServiceImpl implements IOrderService {
             BigDecimal storeDiscount = storeId.equals(couponStoreId) ? couponDiscount : BigDecimal.ZERO;
             Order subOrder = createSubOrder(masterOrder, storeId, storeItems, storeDiscount);
             masterOrder.getSubOrders().add(subOrder);
-            sellerIds.add(subOrder.getStore().getOwner().getId());
             subtotal = subtotal.add(subOrder.getSubtotal());
             discount = discount.add(subOrder.getDiscountAmount());
             grandTotal = grandTotal.add(subOrder.getGrandTotal());
@@ -129,10 +126,6 @@ public class OrderServiceImpl implements IOrderService {
 
         updateStocks(cart.getCartItems());
         cartService.clearCart(userId);
-
-        sellerIds.forEach(sellerId ->
-                sseEmitterService.sendToUser(sellerId, "NEW_ORDER",
-                        new DtoSseNotification("NEW_ORDER", "You have a new order!")));
 
         return orderMapper.toDto(savedMaster);
     }
@@ -200,48 +193,21 @@ public class OrderServiceImpl implements IOrderService {
         }
         couponReservation.confirm(masterOrder.getId());
 
-        // Mails are @Async: hand them plain values read here, never entities (see OrderMailItem).
-        List<OrderMailItem> allItems = new ArrayList<>();
-
         if (hasSubOrders) {
             for (Order subOrder : masterOrder.getSubOrders()) {
                 if (subOrder.getStatus() == OrderStatus.CANCELLED) {
                     continue; // defensive: a cancelled part stays cancelled, the rest is still paid
                 }
                 subOrder.markPaid(); // the master follows
-
-                List<OrderMailItem> storeItems = subOrder.getOrderItems() == null ? List.of()
-                        : subOrder.getOrderItems().stream().map(OrderServiceImpl::toMailItem).toList();
-                allItems.addAll(storeItems);
-
-                if (subOrder.getStore() != null && subOrder.getStore().getOwner() != null) {
-                    emailService.sendNewOrderNotificationToStore(
-                            subOrder.getStore().getOwner().getEmail(),
-                            masterOrder.getId().toString(),
-                            storeItems,
-                            subOrder.getStore().getOwner().getPreferredLanguage()
-                    );
-                }
             }
         }
 
-        emailService.sendOrderConfirmationEmail(
-                masterOrder.getUser().getEmail(),
-                masterOrder.getId().toString(),
-                masterOrder.getGrandTotal(),
-                allItems,
-                masterOrder.getUser().getPreferredLanguage()
-        );
-    }
-
-    /** Call inside the transaction (reads the product name). */
-    private static OrderMailItem toMailItem(OrderItem item) {
-        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
+        events.publishEvent(OrderPaid.of(masterOrder.getId()));
     }
 
     @Override
     @Transactional
-    public void cancelUnpaid(Order order) {
+    public void cancelUnpaid(Order order, CancelReason reason) {
         Long orderId = order.getId();
         boolean hasSubOrders = order.getSubOrders() != null && !order.getSubOrders().isEmpty();
         if (!hasSubOrders) {
@@ -262,6 +228,7 @@ public class OrderServiceImpl implements IOrderService {
 
         couponReservation.release(orderId);
         orderRepository.save(order);
+        events.publishEvent(OrderCancelled.of(orderId, reason));
     }
 
     @Override

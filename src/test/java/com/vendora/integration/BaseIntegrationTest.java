@@ -23,7 +23,7 @@ import com.vendora.refund.internal.RefundRequestRepository;
 import com.vendora.store.internal.StoreRepository;
 import com.vendora.account.security.JwtService;
 import com.vendora.account.internal.AccountMailer;
-import com.vendora.notification.IEmailService;
+import com.vendora.notification.internal.MailTransport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import com.vendora.VendoraBackendApplication;
@@ -86,7 +86,7 @@ public abstract class BaseIntegrationTest {
     }
 
     @MockBean
-    protected IEmailService emailService;
+    protected MailTransport mailTransport;
 
     @MockBean
     protected AccountMailer accountMailer;

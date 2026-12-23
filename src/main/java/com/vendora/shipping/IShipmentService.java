@@ -7,6 +7,8 @@ import com.vendora.shipping.domain.ShipmentStatus;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 
+import java.util.Optional;
+
 public interface IShipmentService {
 
     DtoShipment initiateShipment(DtoShipmentRequest request, Long userId);
@@ -24,6 +26,9 @@ public interface IShipmentService {
     DtoShipment findShipmentById(Long id, Long userId);
 
     DtoShipment findShipmentByOrderId(Long orderId, Long userId);
+
+    /** Of the newest shipment of this sub-order. */
+    Optional<String> findTrackingNumber(Long subOrderId);
 
     void deleteForUser(Long userId);
 }

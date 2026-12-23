@@ -2,7 +2,7 @@ package com.vendora.checkout.internal;
 
 import com.stripe.exception.ApiConnectionException;
 import com.vendora.account.domain.User;
-import com.vendora.notification.IEmailService;
+import com.vendora.order.CancelReason;
 import com.vendora.order.IOrderService;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderStatus;
@@ -40,7 +40,6 @@ class CheckoutFacadeImplTest {
     @Mock IOrderService orderService;
     @Mock PaymentRecords paymentRecords;
     @Mock PaymentReconciler paymentReconciler;
-    @Mock IEmailService emailService;
     @Mock PaymentCompletion paymentCompletion;
     @Mock PlatformTransactionManager txManager;
 
@@ -49,7 +48,7 @@ class CheckoutFacadeImplTest {
 
     @BeforeEach
     void setUp() {
-        facade = new CheckoutFacadeImpl(orderService, paymentRecords, paymentReconciler, emailService,
+        facade = new CheckoutFacadeImpl(orderService, paymentRecords, paymentReconciler,
                 paymentCompletion, txManager);
         User buyer = new User();
         buyer.setId(USER_ID);
@@ -91,7 +90,7 @@ class CheckoutFacadeImplTest {
     // ── cancelByBuyer ────────────────────────────────────────────────────────
 
     @Test
-    void cancelByBuyer_cancels_a_pending_order_without_payment_and_mails_the_buyer() {
+    void cancelByBuyer_cancels_a_pending_order_without_payment() {
         when(orderService.findEntityOrderById(ORDER_ID)).thenReturn(master);
         when(paymentRecords.findByOrderId(ORDER_ID)).thenReturn(Optional.empty());
         when(orderService.lockMasterOrder(ORDER_ID)).thenReturn(master);
@@ -99,9 +98,8 @@ class CheckoutFacadeImplTest {
         facade.cancelByBuyer(ORDER_ID, USER_ID);
 
         InOrder order = inOrder(orderService, paymentRecords);
-        order.verify(orderService).cancelUnpaid(master);
+        order.verify(orderService).cancelUnpaid(master, CancelReason.BUYER);
         order.verify(paymentRecords).markFailed(ORDER_ID);
-        verify(emailService).sendOrderCancellationEmail("buyer@test.com", "100", "Your own choice", "en");
     }
 
     @Test
@@ -117,7 +115,7 @@ class CheckoutFacadeImplTest {
         InOrder order = inOrder(paymentReconciler, orderService, paymentRecords);
         order.verify(paymentReconciler).closeIfUnpaid(payment);
         order.verify(orderService).lockMasterOrder(ORDER_ID);
-        order.verify(orderService).cancelUnpaid(master);
+        order.verify(orderService).cancelUnpaid(master, CancelReason.BUYER);
         order.verify(paymentRecords).markFailed(ORDER_ID);
     }
 
@@ -128,8 +126,8 @@ class CheckoutFacadeImplTest {
         BaseException ex = assertThrows(BaseException.class, () -> facade.cancelByBuyer(ORDER_ID, 999L));
 
         assertEquals(MessageType.UNAUTHORIZED, ex.getMessageType());
-        verify(orderService, never()).cancelUnpaid(any());
-        verifyNoInteractions(paymentReconciler, emailService);
+        verify(orderService, never()).cancelUnpaid(any(), any());
+        verifyNoInteractions(paymentReconciler);
     }
 
     @Test
@@ -145,8 +143,8 @@ class CheckoutFacadeImplTest {
 
         assertEquals(MessageType.ORDER_NOT_FOUND, ex.getMessageType());
         verify(orderService, never()).lockMasterOrder(any());
-        verify(orderService, never()).cancelUnpaid(any());
-        verifyNoInteractions(paymentReconciler, paymentRecords, emailService);
+        verify(orderService, never()).cancelUnpaid(any(), any());
+        verifyNoInteractions(paymentReconciler, paymentRecords);
     }
 
     @Test
@@ -157,7 +155,7 @@ class CheckoutFacadeImplTest {
         BaseException ex = assertThrows(BaseException.class, () -> facade.cancelByBuyer(ORDER_ID, USER_ID));
 
         assertEquals(MessageType.ORDER_CANNOT_BE_CANCELLED, ex.getMessageType());
-        verify(orderService, never()).cancelUnpaid(any());
+        verify(orderService, never()).cancelUnpaid(any(), any());
     }
 
     // Lost webhook: Stripe has the money but the order still looks PENDING here.
@@ -172,9 +170,8 @@ class CheckoutFacadeImplTest {
 
         assertEquals(MessageType.ORDER_CANNOT_BE_CANCELLED, ex.getMessageType());
         assertTrue(ex.getMessage().contains("payment already received"));
-        verify(orderService, never()).cancelUnpaid(any());
+        verify(orderService, never()).cancelUnpaid(any(), any());
         verify(paymentRecords, never()).markFailed(any());
-        verifyNoInteractions(emailService);
     }
 
     @Test
@@ -188,7 +185,7 @@ class CheckoutFacadeImplTest {
 
         assertEquals(MessageType.ORDER_CANNOT_BE_CANCELLED, ex.getMessageType());
         assertTrue(ex.getMessage().contains("payment check failed, try again"));
-        verify(orderService, never()).cancelUnpaid(any());
+        verify(orderService, never()).cancelUnpaid(any(), any());
     }
 
     @Test
@@ -204,8 +201,7 @@ class CheckoutFacadeImplTest {
         BaseException ex = assertThrows(BaseException.class, () -> facade.cancelByBuyer(ORDER_ID, USER_ID));
 
         assertEquals(MessageType.ORDER_CANNOT_BE_CANCELLED, ex.getMessageType());
-        verify(orderService, never()).cancelUnpaid(any());
-        verifyNoInteractions(emailService);
+        verify(orderService, never()).cancelUnpaid(any(), any());
     }
 
     // ── expireIfUnpaid ───────────────────────────────────────────────────────
@@ -219,9 +215,8 @@ class CheckoutFacadeImplTest {
 
         assertTrue(facade.expireIfUnpaid(ORDER_ID));
 
-        verify(orderService).cancelUnpaid(master);
+        verify(orderService).cancelUnpaid(master, CancelReason.UNPAID_TIMEOUT);
         verify(paymentRecords).markFailed(ORDER_ID);
-        verifyNoInteractions(emailService);
     }
 
     @Test
@@ -233,7 +228,7 @@ class CheckoutFacadeImplTest {
         assertFalse(facade.expireIfUnpaid(ORDER_ID));
 
         verify(orderService, never()).lockMasterOrder(any());
-        verify(orderService, never()).cancelUnpaid(any());
+        verify(orderService, never()).cancelUnpaid(any(), any());
     }
 
     @Test
@@ -244,7 +239,7 @@ class CheckoutFacadeImplTest {
 
         assertFalse(facade.expireIfUnpaid(ORDER_ID));
 
-        verify(orderService, never()).cancelUnpaid(any());
+        verify(orderService, never()).cancelUnpaid(any(), any());
         verify(paymentRecords, never()).markFailed(any());
     }
 
@@ -256,6 +251,6 @@ class CheckoutFacadeImplTest {
 
         assertFalse(facade.expireIfUnpaid(ORDER_ID));
 
-        verify(orderService, never()).cancelUnpaid(any());
+        verify(orderService, never()).cancelUnpaid(any(), any());
     }
 }

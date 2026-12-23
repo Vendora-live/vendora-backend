@@ -203,11 +203,12 @@ class SmokeE2E {
         long shipmentId = ok(call("POST", "/api/shipments/initialize", sellerToken, JSON.createObjectNode()
                 .put("childOrderId", subOrderId).put("warehouse", "WH-1").put("mode", "STANDARD"))).path("id").asLong();
         assertEquals("SHIPPED", orderStatus());
+        awaitMail(buyerEmail, "Siparişiniz Kargoya Verildi! #" + orderId);
 
         // only an admin can mark a shipment delivered today
         ok(call("PUT", "/api/shipments/" + shipmentId + "/status?newStatus=DELIVERED", adminToken, null));
         assertEquals("DELIVERED", orderStatus());
-        awaitMail(buyerEmail, "Siparişiniz Teslim Edildi #" + subOrderId); // this mail carries the sub-order number
+        awaitMail(buyerEmail, "Siparişiniz Teslim Edildi #" + orderId);
 
         long refundId = ok(call("POST", "/api/refunds", buyerToken, JSON.createObjectNode()
                 .put("orderItemId", orderItemId).put("reason", "changed my mind"))).path("id").asLong();

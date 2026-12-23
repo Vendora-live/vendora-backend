@@ -7,6 +7,8 @@ import com.vendora.refund.dto.DtoRefundResponse;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 
+import java.util.Optional;
+
 public interface IRefundService {
 
     DtoRefundResponse createRefundRequest(DtoRefundRequest request, Long userId);
@@ -22,4 +24,7 @@ public interface IRefundService {
     RestPageableEntity<DtoRefundResponse> getAllRefundRequests(RestPageableRequest request);
 
     long countByStoreIdAndStatus(Long storeId, RefundRequestStatus status);
+
+    /** Empty when the request no longer exists. */
+    Optional<Long> findBuyerId(Long refundId);
 }

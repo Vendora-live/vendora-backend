@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface RefundRequestRepository extends JpaRepository<RefundRequest, Long> {
@@ -30,6 +31,9 @@ public interface RefundRequestRepository extends JpaRepository<RefundRequest, Lo
 
     @Query("SELECT COALESCE(SUM(r.refundAmount), 0) FROM RefundRequest r WHERE r.subOrder.parentOrder.id = :masterOrderId AND r.status = 'REFUNDED'")
     BigDecimal sumRefundedAmountByMasterOrderId(@Param("masterOrderId") Long masterOrderId);
+
+    @Query("SELECT r.user.id FROM RefundRequest r WHERE r.id = :refundId")
+    Optional<Long> findBuyerId(@Param("refundId") Long refundId);
 
     Page<RefundRequest> findAllByOrderByCreatedAtDesc(Pageable pageable);
 }

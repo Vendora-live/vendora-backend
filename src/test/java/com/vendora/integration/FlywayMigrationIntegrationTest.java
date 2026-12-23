@@ -46,6 +46,7 @@ class FlywayMigrationIntegrationTest {
         assertEquals(true, history.get(3).get("success"));
         assertUserNameColumns(db);
         assertRecoveryCodesTable(db);
+        assertEventPublicationTable(db);
     }
 
     @Test
@@ -72,6 +73,7 @@ class FlywayMigrationIntegrationTest {
         assertEquals("SQL", v4.get("type"));
         assertUserNameColumns(db);
         assertRecoveryCodesTable(db);
+        assertEventPublicationTable(db);
     }
 
     @Test
@@ -103,6 +105,15 @@ class FlywayMigrationIntegrationTest {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM pg_indexes WHERE tablename = 'recovery_codes' AND indexname = 'idx_recovery_codes_user_id'",
                 Integer.class));
+    }
+
+    /** The outbox table Spring Modulith reads and writes; Flyway owns it, the library must not create it. */
+    private static void assertEventPublicationTable(String db) {
+        List<String> columns = new JdbcTemplate(dataSource(db)).queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'event_publication'", String.class);
+        assertEquals(java.util.Set.of("id", "listener_id", "event_type", "serialized_event", "publication_date",
+                "completion_date"), java.util.Set.copyOf(columns));
+        assertTrue(history(db).stream().anyMatch(r -> "6".equals(r.get("version")) && Boolean.TRUE.equals(r.get("success"))));
     }
 
     private static void assertUserNameColumns(String db) {
