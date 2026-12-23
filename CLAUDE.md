@@ -59,6 +59,11 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe 
 - Web: `POST /api/payments/create` → Checkout Session URL. Mobile: `POST /api/payments/payment-intent?orderId=` → `clientSecret`.
 - Webhook `/api/payments/webhook`: `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`.
 
+## Product images
+- `IFileStorageService` (Strategy; shared rules in `AbstractFileStorage`): disk by default, S3 with `app.storage.type=s3`. The stored address is always `/uploads/...` and equals the S3 key; with S3 `UploadRedirectController` answers it with a 302 to the CDN, so clients and old rows never change.
+- Old rows: a bare file name means `/uploads/<name>`, `categories/...` is packed in the web app; `delete` ignores both.
+- `delete` removes the file only after commit (a product with orders cannot be deleted and must keep its images).
+
 ## Notifications
 - Order mails: `notification/internal/OrderMailListener` (one listener per mail) reads the order in a short transaction (`OrderReader`), renders a `MailTemplate` subclass, then hands it to `MailTransport`: `direct` (default, `EmailSender`) or `sns` (AWS only: SNS -> SQS -> `functions/notification-mail` Lambda). Buyer mails always show the master order number.
 - Listeners are `@Async @TransactionalEventListener(id = ...)`, not `@ApplicationModuleListener` (it would hold a DB connection while sending). The `id` is stored in `event_publication`: never rename one; the same goes for event classes.
@@ -67,7 +72,7 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe 
 - SSE via `SseEmitterService` (in-memory, one emitter per user, single instance only), fed by `LiveUpdateListener`. No push yet.
 
 ## Environment variables
-`DB_URL, DB_USERNAME, DB_PASS, JWT_SECRET, MAIL_*, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET_KEY, GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, AI_AGENT_URL, APP_CORS_ALLOWED_ORIGINS, APP_FRONTEND_URL, APP_BACKEND_URL, COOKIE_DOMAIN, REDIS_HOST, REDIS_PORT, REDIS_PASSWORD`, optional `MAIL_TRANSPORT` (`direct` | `sns`), `EVENTS_SNS_TOPIC_ARN` (with `sns`)
+`DB_URL, DB_USERNAME, DB_PASS, JWT_SECRET, MAIL_*, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET_KEY, GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, AI_AGENT_URL, APP_CORS_ALLOWED_ORIGINS, APP_FRONTEND_URL, APP_BACKEND_URL, COOKIE_DOMAIN, REDIS_HOST, REDIS_PORT, REDIS_PASSWORD`, optional `MAIL_TRANSPORT` (`direct` | `sns`), `EVENTS_SNS_TOPIC_ARN` (with `sns`), `STORAGE_TYPE` (`local` | `s3`), with `s3` also `STORAGE_S3_BUCKET`, `STORAGE_PUBLIC_BASE_URL`, `AWS_REGION`
 
 ## Gotchas
 - The HTTP status of a `BaseException` comes from its `MessageType` constant (default 400; refresh-token errors 401, `TOO_MANY_ATTEMPTS` 429). Moving the rest to 403/404/409 is Phase 5: mobile reads `errorKey`/message only on 400, so change the clients first. Never use 401 for anything but a dead session (clients refresh on 401).
@@ -94,4 +99,4 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe 
 - CI (`.github/workflows/ci.yml`) runs tests on every branch and PR and never deploys. `release.yml` (by hand or a `v*` tag) runs CI, then pushes the image to GHCR; there is no deploy job yet.
 
 ## Architecture direction (Phase 5)
-Done: modules (5.2), State + checkout Facade (5.3), domain events (Observer) + transactional outbox + mail Strategy/Template Method (5.4). Next: storage Strategy (5.4b), payment Adapter/Strategy (5.5), coupon Strategy (5.9). Messaging is AWS SNS + SQS + Lambda (not RabbitMQ), switched on in Phase 6. Patterns only where they remove real complexity.
+Done: modules (5.2), State + checkout Facade (5.3), domain events (Observer) + transactional outbox + mail Strategy/Template Method (5.4), storage Strategy (5.4b). Next: payment Adapter/Strategy (5.5), coupon Strategy (5.9). Messaging is AWS SNS + SQS + Lambda (not RabbitMQ), switched on in Phase 6. Patterns only where they remove real complexity.
