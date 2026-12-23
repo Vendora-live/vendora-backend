@@ -7,6 +7,7 @@ Workspace rules (TDD, git, Karpathy principles): `../CLAUDE.md`. Roadmap: `../PL
 - Unit tests: `./mvnw test -Dspring.profiles.active=test`
 - Integration tests (Testcontainers, needs Docker running): `./mvnw test -Dtest="**/*IntegrationTest"`
 - E2E smoke test (real Docker image + Postgres/Redis/Mailpit + fake Stripe, needs Docker, takes minutes): `./mvnw verify -Pe2e`; backend log in `target/e2e/backend.log`
+- Mail Lambda (own project, not part of the backend build): `./mvnw verify -f functions/notification-mail/pom.xml`
 - Run locally: `./mvnw spring-boot:run` (env vars below must be set)
 - `vendora-backend/.env` is loaded by spring-dotenv and wins over the root `.env`; stale values there override it silently.
 - IDE/local with profile `dev` only (`SPRING_PROFILES_ACTIVE=dev`): `application-dev.properties` imports `../.env` and defaults `DB_URL` to `localhost:5432/vendora_db`; mail goes to Mailpit.
@@ -21,8 +22,9 @@ order/internal    XxxServiceImpl, repository, mapper   never imported by another
 order/web         IRestXxxController + RestXxxControllerImpl
 ```
 - `ModularityTest` (unit test, seconds) fails on access to another module's `internal`/`web`/`security`, on a dependency missing from the module's `package-info.java`, and on cycles. No exceptions (the order <-> payment cycle was removed in 5.3).
-- Direction: account -> store -> catalog -> coupon -> cart -> order -> payment -> refund, shipping, checkout, review -> insight (right side may use the left side). `insight` may use everyone, nobody uses `insight`; `account` knows no other business module.
+- Direction: account -> store -> catalog -> coupon -> cart -> order -> payment -> refund, shipping, checkout, review -> notification, insight (right side may use the left side). `insight` may use everyone; nobody uses `insight` or `notification` (business modules publish events, `notification` listens and reads); `account` knows no other business module.
 - Need data from another module: add a narrow method to its `IXxxService`. Need it against the direction: define an interface in the lower module and implement it above (`account.StoreIdLookup`, `catalog.ProductRatingLookup`, `shared.audit.AuditTrail`), or publish an event.
+- Domain events (`shared.DomainEvent`: `order.OrderPaid/OrderCancelled/SubOrderStatusChanged`, `refund.RefundDecided`) carry ids only and must be published inside a transaction (outside one the listeners never run). They are stored in `event_publication` (V6, Spring Modulith outbox) with the order and handled after commit.
 - Events `account.UserRegistered` (creates the cart) and `store.CorporateUpgradeApproved` (deletes the cart) use plain `@EventListener`: same transaction, a failing listener rolls everything back.
 - User deletion: `insight.UserDeletionServiceImpl` calls each module's `deleteForUser` in foreign-key order; a new table with a user FK must be added there.
 
@@ -51,17 +53,21 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → Stripe 
 - Web: JWT access (15 min) + refresh (7 days) as HttpOnly cookies, domain `COOKIE_DOMAIN`. OAuth2 redirect `${APP_BACKEND_URL}/login/oauth2/code/{provider}`.
 - Mobile: `/api/auth/mobile/{login,refresh,logout,verify-totp}`, tokens in the body. `JwtAuthFilter` reads `Authorization: Bearer` first, then the cookie.
 - 2FA: login returns `requiresTwoFactor` + `twoFactorPendingToken`; setup under `/api/users/2fa`. 10 BCrypt-hashed recovery codes (`RecoveryCodeService`, `xxxx-xxxx`, one use) work as `code` in `verify-totp` and `2fa/disable`. Web OAuth with 2FA sets only the `pending_2fa` cookie (path `/api/auth`) and redirects to `/oauth2/callback?twoFactor=required`; web `verify-totp` falls back to that cookie. 2FA endpoints are rate limited 5 per 5 min per IP (`AuthRateLimitFilter`).
-- Mail: `EmailSender` = `ResendEmailSender` by default (`!dev`), `SmtpEmailSender` under profile `dev` (Mailpit, UI :8025). Register on an inactive LOCAL email only re-sends verification (never overwrites); reset-password activates it; `POST /api/auth/resend-verification` always answers 200.
+- Account mails (verification, reset, welcome): `AccountMailer`, always sent directly, never through the outbox or queue. `EmailSender` = `ResendEmailSender` by default (`!dev`), `SmtpEmailSender` under profile `dev` (Mailpit, UI :8025). Register on an inactive LOCAL email only re-sends verification (never overwrites); reset-password activates it; `POST /api/auth/resend-verification` always answers 200.
 
 ## Payments (Stripe)
 - Web: `POST /api/payments/create` → Checkout Session URL. Mobile: `POST /api/payments/payment-intent?orderId=` → `clientSecret`.
 - Webhook `/api/payments/webhook`: `checkout.session.completed`, `checkout.session.expired`, `payment_intent.succeeded`.
 
 ## Notifications
-SSE via `SseEmitterService` (in-memory, one emitter per user, single instance only). No push yet.
+- Order mails: `notification/internal/OrderMailListener` (one listener per mail) reads the order in a short transaction (`OrderReader`), renders a `MailTemplate` subclass, then hands it to `MailTransport`: `direct` (default, `EmailSender`) or `sns` (AWS only: SNS -> SQS -> `functions/notification-mail` Lambda). Buyer mails always show the master order number.
+- Listeners are `@Async @TransactionalEventListener(id = ...)`, not `@ApplicationModuleListener` (it would hold a DB connection while sending). The `id` is stored in `event_publication`: never rename one; the same goes for event classes.
+- `EventRetryJob`: every minute retries events 2 min–24 h old, then one ERROR log; completed rows go after 7 days. The mail key `<eventId>:<type>:<recipient id>` is Resend's `Idempotency-Key` (remembered 24 h), so retries send one mail. SMTP (`dev`) has no such protection.
+- Never log mail addresses or content; provider error bodies can repeat the address.
+- SSE via `SseEmitterService` (in-memory, one emitter per user, single instance only), fed by `LiveUpdateListener`. No push yet.
 
 ## Environment variables
-`DB_URL, DB_USERNAME, DB_PASS, JWT_SECRET, MAIL_*, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET_KEY, GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, AI_AGENT_URL, APP_CORS_ALLOWED_ORIGINS, APP_FRONTEND_URL, APP_BACKEND_URL, COOKIE_DOMAIN, REDIS_HOST, REDIS_PORT, REDIS_PASSWORD`
+`DB_URL, DB_USERNAME, DB_PASS, JWT_SECRET, MAIL_*, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET_KEY, GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, AI_AGENT_URL, APP_CORS_ALLOWED_ORIGINS, APP_FRONTEND_URL, APP_BACKEND_URL, COOKIE_DOMAIN, REDIS_HOST, REDIS_PORT, REDIS_PASSWORD`, optional `MAIL_TRANSPORT` (`direct` | `sns`), `EVENTS_SNS_TOPIC_ARN` (with `sns`)
 
 ## Gotchas
 - The HTTP status of a `BaseException` comes from its `MessageType` constant (default 400; refresh-token errors 401, `TOO_MANY_ATTEMPTS` 429). Moving the rest to 403/404/409 is Phase 5: mobile reads `errorKey`/message only on 400, so change the clients first. Never use 401 for anything but a dead session (clients refresh on 401).
@@ -71,6 +77,7 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - Test properties under `src/test/resources` hold dummy values only; keep it that way.
 - Redis is optional at runtime: cart cache is cache-aside and rate-limit filters fail open on `DataAccessException`. New Redis calls must do the same.
 - `createPaymentIntent` is idempotent: a PENDING payment's open `pi_` intent is reused; `succeeded`/`processing` → PAYMENT_ALREADY_COMPLETED; `canceled` → new intent. Tests mock Stripe statics with `mockStatic(PaymentIntent.class)`.
+- Local webhook 500 "No signatures found": the secret must be the one `stripe listen` prints. An OS variable `STRIPE_WEBHOOK_SECRET` silently overrides `.env` (Spring maps it to `stripe.webhook.secret`); restart the IDE after changing OS variables.
 - Lost webhooks: `PaymentReconciler` asks Stripe for PENDING payments (on "Pay" again + a 5-min sweep over 2 min–24 h old ones) and marks them paid via `PaymentCompletion.completePayment` in a REQUIRES_NEW transaction, so the PAYMENT_ALREADY_COMPLETED thrown right after does not roll it back. Sweep is pushed out in test properties (`app.payments.reconcile-initial-delay-ms`).
 - Coupons go through `CouponReservation`: order placed → `CouponUsage` RESERVED (counts toward the limit, not `usageCount`), paid → USED + `usageCount`+1, cancelled/expired → row deleted. Limit checks = `usageCount` + RESERVED, on apply and again at order creation. At order creation `CouponReservation.lockForOrder` locks the coupon row (`PESSIMISTIC_WRITE`) and re-runs every check at current prices; a coupon with no items of its store in the cart is ignored, not used up.
 - Order totals are computed at order time from current product prices, never from the cart's stored totals. The coupon discount is spread over the coupon store's lines (`OrderItem.discountAmount`, `DiscountAllocator`: leftover cents one at a time to the largest line with room, never above a line); sub-order `grandTotal` = subtotal − its discount.
@@ -82,9 +89,9 @@ SSE via `SseEmitterService` (in-memory, one emitter per user, single instance on
 - `/error` must stay `permitAll`, otherwise every unhandled exception reaches clients as an empty 401.
 - Public GETs (SecurityConfig): products, stores, `/api/reviews/product/**`, questions, store-reviews, `/api/shipments/track/*` (slim `DtoShipmentTracking`, no address/orderId). Refund approve/reject require the caller to own `storeId`.
 - `User.firstName/lastName` (nullable, 50): public names come from `account/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
-- `@Async` methods (mails) get plain values only (`notification/OrderMailItem`), never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
+- `@Async` methods (mails) get plain values or ids only, never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
 - `String.format` with numbers always needs a `Locale`: dev machines are Turkish (`39,98`), CI and Docker are English (`39.98`).
-- CI (`.github/workflows/ci-cd.yml`) runs on push to `main` and deploys over SSH after tests.
+- CI (`.github/workflows/ci.yml`) runs tests on every branch and PR and never deploys. `release.yml` (by hand or a `v*` tag) runs CI, then pushes the image to GHCR; there is no deploy job yet.
 
 ## Architecture direction (Phase 5)
-Modules are done (5.2). Next: Domain events (Observer) → State (order transitions) → Strategy (payment, coupon, storage) → Adapter/Facade (Stripe, checkout) → Template Method (CSV import) → Transactional Outbox + RabbitMQ → notification-service. Patterns only where they remove real complexity.
+Done: modules (5.2), State + checkout Facade (5.3), domain events (Observer) + transactional outbox + mail Strategy/Template Method (5.4). Next: storage Strategy (5.4b), payment Adapter/Strategy (5.5), coupon Strategy (5.9). Messaging is AWS SNS + SQS + Lambda (not RabbitMQ), switched on in Phase 6. Patterns only where they remove real complexity.

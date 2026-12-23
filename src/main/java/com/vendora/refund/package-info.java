@@ -3,8 +3,6 @@
         "account :: domain",
         "catalog",
         "catalog :: domain",
-        "notification",
-        "notification :: dto",
         "order",
         "order :: domain",
         "payment",

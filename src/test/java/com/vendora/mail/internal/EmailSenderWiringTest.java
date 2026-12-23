@@ -15,7 +15,7 @@ class EmailSenderWiringTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(ResendEmailSender.class, SmtpEmailSender.class)
             .withBean(JavaMailSender.class, () -> mock(JavaMailSender.class))
-            .withPropertyValues("app.mail.from=info@test.local", "app.resend.api-key=re_dummy");
+            .withPropertyValues("app.mail.from=info@test.local", "app.resend.api-key=re_dummy", "app.resend.base-url=http://localhost:1", "app.resend.read-timeout-ms=10000");
 
     @Test
     void default_profile_wires_resend_sender() {

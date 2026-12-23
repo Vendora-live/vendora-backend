@@ -7,7 +7,6 @@ import com.stripe.param.RefundCreateParams;
 import com.vendora.refund.dto.DtoRefundRequest;
 import com.vendora.refund.dto.DtoRejectRefundRequest;
 import com.vendora.refund.dto.DtoRefundResponse;
-import com.vendora.notification.dto.DtoSseNotification;
 import com.vendora.account.domain.User;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
@@ -25,12 +24,13 @@ import com.vendora.payment.PaymentRecords;
 import com.vendora.catalog.IProductService;
 import com.vendora.store.IStoreService;
 import com.vendora.refund.IRefundService;
-import com.vendora.notification.SseEmitterService;
+import com.vendora.refund.RefundDecided;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -39,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -51,7 +52,7 @@ public class RefundServiceImpl implements IRefundService {
     private final IStoreService storeService;
     private final RefundRequestMapper refundRequestMapper;
     private final IProductService productService;
-    private final SseEmitterService sseEmitterService;
+    private final ApplicationEventPublisher events;
 
     @Value("${stripe.secret.key}")
     private String stripeSecretKey;
@@ -167,8 +168,7 @@ public class RefundServiceImpl implements IRefundService {
         updateSubOrderRefundStatus(refundRequest.getSubOrder());
         updatePaymentRefundStatus(payment, masterOrder);
 
-        sseEmitterService.sendToUser(refundRequest.getUser().getId(), "REFUND_APPROVED",
-                new DtoSseNotification("REFUND_APPROVED", "Your refund request has been approved."));
+        events.publishEvent(RefundDecided.of(refundRequest.getId(), refundRequest.getStatus()));
 
         return refundRequestMapper.toDto(refundRequest);
     }
@@ -182,8 +182,7 @@ public class RefundServiceImpl implements IRefundService {
         refundRequest.setRejectionReason(request.getRejectionReason());
 
         DtoRefundResponse response = refundRequestMapper.toDto(refundRequestRepository.save(refundRequest));
-        sseEmitterService.sendToUser(refundRequest.getUser().getId(), "REFUND_REJECTED",
-                new DtoSseNotification("REFUND_REJECTED", "Your refund request has been rejected."));
+        events.publishEvent(RefundDecided.of(refundRequest.getId(), refundRequest.getStatus()));
         return response;
     }
 
@@ -197,6 +196,11 @@ public class RefundServiceImpl implements IRefundService {
     @Override
     public long countByStoreIdAndStatus(Long storeId, RefundRequestStatus status) {
         return refundRequestRepository.countByStoreIdAndStatus(storeId, status);
+    }
+
+    @Override
+    public Optional<Long> findBuyerId(Long refundId) {
+        return refundRequestRepository.findBuyerId(refundId);
     }
 
     private RefundRequest getVerifiedRefundRequest(Long refundId, Long storeId, Long userId) {

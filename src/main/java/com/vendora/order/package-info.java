@@ -6,8 +6,6 @@
         "catalog",
         "catalog :: domain",
         "coupon",
-        "notification",
-        "notification :: dto",
         "shared",
         "store",
         "store :: domain"

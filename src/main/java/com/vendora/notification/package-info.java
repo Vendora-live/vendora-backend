@@ -1,6 +1,14 @@
 @ApplicationModule(allowedDependencies = {
         "account :: domain",
-        "mail"
+        "catalog :: domain",
+        "mail",
+        "order",
+        "order :: domain",
+        "refund",
+        "refund :: domain",
+        "shared",
+        "shipping",
+        "store :: domain"
 })
 package com.vendora.notification;
 

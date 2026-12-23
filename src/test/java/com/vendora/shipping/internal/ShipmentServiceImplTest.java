@@ -8,7 +8,6 @@ import com.vendora.order.domain.OrderStatus;
 import com.vendora.shipping.domain.ShipmentStatus;
 import com.vendora.order.IOrderService;
 import com.vendora.account.IUserService;
-import com.vendora.notification.IEmailService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -28,7 +27,7 @@ class ShipmentServiceImplTest {
     @Mock ShipmentRepository shipmentRepository;
     @Mock IOrderService orderService;
     @Mock IUserService userService;
-    @Mock IEmailService emailService;
+    @Mock org.springframework.context.ApplicationEventPublisher events;
     @Mock ShipmentMapper shipmentMapper;
 
     @InjectMocks ShipmentServiceImpl shipmentService;
@@ -65,6 +64,9 @@ class ShipmentServiceImplTest {
         assertNotNull(sub.getDeliveredAt());
         assertTrue(sub.getDeliveredAt().isBefore(LocalDateTime.now().plusSeconds(1)));
         assertEquals(OrderStatus.DELIVERED, master.getStatus());
+        org.mockito.Mockito.verify(events).publishEvent(org.mockito.ArgumentMatchers.argThat(
+                (com.vendora.order.SubOrderStatusChanged e) -> e.subOrderId().equals(2L) && e.masterOrderId().equals(1L)
+                        && e.from() == OrderStatus.SHIPPED && e.to() == OrderStatus.DELIVERED));
     }
 
     private Order subOrder(Long id, Order master, OrderStatus status, User buyer) {
@@ -103,6 +105,9 @@ class ShipmentServiceImplTest {
 
         assertEquals(OrderStatus.SHIPPED, sub.getStatus());
         assertEquals(OrderStatus.PARTIALLY_SHIPPED, master.getStatus());
+        org.mockito.Mockito.verify(events).publishEvent(org.mockito.ArgumentMatchers.argThat(
+                (com.vendora.order.SubOrderStatusChanged e) -> e.subOrderId().equals(2L) && e.masterOrderId().equals(1L)
+                        && e.from() == OrderStatus.PAID && e.to() == OrderStatus.SHIPPED));
     }
 
     @Test
@@ -127,6 +132,9 @@ class ShipmentServiceImplTest {
 
         assertEquals(OrderStatus.PAID, sub.getStatus());
         assertEquals(OrderStatus.PARTIALLY_SHIPPED, master.getStatus());
+        org.mockito.Mockito.verify(events).publishEvent(org.mockito.ArgumentMatchers.argThat(
+                (com.vendora.order.SubOrderStatusChanged e) -> e.subOrderId().equals(2L) && e.masterOrderId().equals(1L)
+                        && e.from() == OrderStatus.SHIPPED && e.to() == OrderStatus.PAID));
     }
 
     @Test

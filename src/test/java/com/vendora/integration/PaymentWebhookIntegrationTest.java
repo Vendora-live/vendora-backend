@@ -110,51 +110,6 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
         assertEquals(paymentIntentId, updated.getPaymentIntentId());
     }
 
-    /**
-     * Order mails are @Async: they must get plain values built in the webhook thread.
-     * Passing entities let the mail thread lazy-load through the webhook's Hibernate
-     * session at the same time, which crashed the webhook with a 500.
-     */
-    @Test
-    @SuppressWarnings("unchecked")
-    void paid_webhook_passes_plain_mail_items_to_async_order_emails() throws Exception {
-        User buyer = createActiveUser(uid() + "@webhook.com", "pass", com.vendora.account.domain.RoleType.INDIVIDUAL);
-        Address address = createAddress(buyer);
-        com.vendora.store.domain.Store store = createStore(
-                createActiveUser(uid() + "@seller.com", "pass", com.vendora.account.domain.RoleType.CORPORATE));
-        com.vendora.catalog.domain.Product product = createProduct(store, new java.math.BigDecimal("40.00"));
-        Order master = createOrder(buyer, address, null, OrderStatus.PENDING);
-        Order sub = createOrder(buyer, address, master, OrderStatus.PENDING);
-        sub.setStore(store);
-        orderRepository.save(sub);
-        createOrderItem(sub, product, 2);
-        Payment payment = createPendingPayment(master, "cs_test_" + uid());
-
-        String payload = checkoutCompletedPayload(master.getId(), payment.getTransactionKey(), "pi_test_" + uid());
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Stripe-Signature", buildSignatureHeader(payload, webhookSecret, System.currentTimeMillis() / 1000));
-
-        ResponseEntity<String> response = restTemplate.exchange(
-                "/api/payments/webhook", HttpMethod.POST, new HttpEntity<>(payload, headers), String.class);
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-
-        org.mockito.ArgumentCaptor<java.util.List<com.vendora.notification.OrderMailItem>> storeItems =
-                org.mockito.ArgumentCaptor.forClass(java.util.List.class);
-        org.mockito.Mockito.verify(emailService).sendNewOrderNotificationToStore(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(master.getId().toString()),
-                storeItems.capture(), org.mockito.ArgumentMatchers.any());
-        assertEquals(java.util.List.of(new com.vendora.notification.OrderMailItem("Test Product", 2, new java.math.BigDecimal("40.00"))),
-                storeItems.getValue());
-
-        org.mockito.ArgumentCaptor<java.util.List<com.vendora.notification.OrderMailItem>> buyerItems =
-                org.mockito.ArgumentCaptor.forClass(java.util.List.class);
-        org.mockito.Mockito.verify(emailService).sendOrderConfirmationEmail(
-                org.mockito.ArgumentMatchers.eq(buyer.getEmail()), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), buyerItems.capture(), org.mockito.ArgumentMatchers.any());
-        assertEquals(storeItems.getValue(), buyerItems.getValue());
-    }
-
     @Test
     void valid_checkout_expired_event_updates_payment_to_failed() throws Exception {
         WebhookScenario s = createPendingOrderWithPayment();

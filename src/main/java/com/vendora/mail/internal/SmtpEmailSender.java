@@ -23,7 +23,7 @@ public class SmtpEmailSender implements EmailSender {
     private String fromEmail;
 
     @Override
-    public void send(String to, String subject, String html) {
+    public void send(String to, String subject, String html, String idempotencyKey) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
@@ -33,8 +33,8 @@ public class SmtpEmailSender implements EmailSender {
             helper.setText(html, true);
             mailSender.send(message);
         } catch (Exception e) {
-            log.error("Failed to send email to {}: {}", to, e.getMessage(), e);
-            throw new RuntimeException("Failed to send email to: " + to, e);
+            log.error("[Mail] SMTP send failed: {}", e.getMessage());
+            throw new IllegalStateException("SMTP send failed", e);
         }
     }
 }

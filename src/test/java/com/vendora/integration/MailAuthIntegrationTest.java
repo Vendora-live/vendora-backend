@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Real email path: dev profile -> SmtpEmailSender -> GreenMail. Does not extend
- * BaseIntegrationTest because that class replaces IEmailService with a mock.
+ * BaseIntegrationTest because that class replaces AccountMailer with a mock.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = VendoraBackendApplication.class)
 @ActiveProfiles({"integration-test", "dev"})

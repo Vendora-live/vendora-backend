@@ -29,11 +29,11 @@ public interface IOrderService {
      */
     Order lockMasterOrder(Long masterOrderId);
 
-    /** Paid: sub-orders (or a master without any) PAID, coupon reservation confirmed, store and buyer mails. */
+    /** Paid: sub-orders (or a master without any) PAID, coupon reservation confirmed, OrderPaid published. */
     void markPaid(Order lockedMaster);
 
-    /** PENDING -> CANCELLED: sub-orders cancelled, stock back (ascending product id), coupon reservation freed. */
-    void cancelUnpaid(Order lockedMaster);
+    /** PENDING -> CANCELLED: sub-orders cancelled, stock back (ascending product id), coupon reservation freed, OrderCancelled published. */
+    void cancelUnpaid(Order lockedMaster, CancelReason reason);
 
     // --- CORP ---
     RestPageableEntity<DtoOrder> findOrdersByStoreId(Long storeId, Long userId, RestPageableRequest request);

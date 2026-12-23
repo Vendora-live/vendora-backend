@@ -13,20 +13,22 @@ import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
 import com.vendora.order.IOrderService;
+import com.vendora.order.SubOrderStatusChanged;
 import com.vendora.account.IUserService;
-import com.vendora.notification.IEmailService;
 import com.vendora.shipping.IShipmentService;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.function.Consumer;
 
 @Service
 @Transactional
@@ -36,7 +38,7 @@ public class ShipmentServiceImpl implements IShipmentService {
     private final ShipmentRepository shipmentRepository;
     private final IOrderService orderService;
     private final IUserService userService;
-    private final IEmailService emailService;
+    private final ApplicationEventPublisher events;
     private final ShipmentMapper shipmentMapper;
 
     @Override
@@ -68,9 +70,7 @@ public class ShipmentServiceImpl implements IShipmentService {
         shipment.setUpdatedAt(LocalDateTime.now());
         shipment.setEstimatedDeliveryDate(LocalDateTime.now().plusDays(3));
 
-        childOrder.markShipped();
-
-        emailService.sendShipmentCreatedEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), trackingNumber, "UPS", childOrder.getUser().getPreferredLanguage());
+        changeStatus(childOrder, Order::markShipped);
 
         return shipmentMapper.toDto(shipmentRepository.save(shipment));
     }
@@ -91,11 +91,7 @@ public class ShipmentServiceImpl implements IShipmentService {
                     .filter(s -> s.getStatus() != ShipmentStatus.CANCELLED)
                     .allMatch(s -> s.getStatus() == ShipmentStatus.DELIVERED);
 
-            childOrder.markDelivered(allDelivered);
-
-            if (allDelivered) {
-                emailService.sendOrderDeliveredEmail(childOrder.getUser().getEmail(), childOrder.getId().toString(), childOrder.getUser().getPreferredLanguage());
-            }
+            changeStatus(childOrder, order -> order.markDelivered(allDelivered));
         }
 
         return shipmentMapper.toDto(shipmentRepository.save(shipment));
@@ -131,7 +127,7 @@ public class ShipmentServiceImpl implements IShipmentService {
                 .anyMatch(s -> s.getStatus() != ShipmentStatus.CANCELLED);
 
         if (!hasOtherActiveShipments) {
-            childOrder.markShipmentsCancelled();
+            changeStatus(childOrder, Order::markShipmentsCancelled);
         }
 
         return shipmentMapper.toDto(canceledShipment);
@@ -191,6 +187,20 @@ public class ShipmentServiceImpl implements IShipmentService {
         verifyShipmentAccess(shipment.getOrder(), userId);
 
         return shipmentMapper.toDto(shipment);
+    }
+
+    private void changeStatus(Order subOrder, Consumer<Order> transition) {
+        OrderStatus from = subOrder.getStatus();
+        transition.accept(subOrder);
+        if (subOrder.getStatus() != from) {
+            events.publishEvent(SubOrderStatusChanged.of(subOrder.getId(), subOrder.getParentOrder().getId(),
+                    from, subOrder.getStatus()));
+        }
+    }
+
+    @Override
+    public Optional<String> findTrackingNumber(Long subOrderId) {
+        return shipmentRepository.findFirstByOrderIdOrderByIdDesc(subOrderId).map(Shipment::getTrackingNumber);
     }
 
     private void verifyShipmentAccess(Order order, Long userId) {

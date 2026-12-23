@@ -23,7 +23,6 @@ import com.vendora.account.IUserService;
 import com.vendora.order.IOrderService;
 import com.vendora.payment.PaymentRecords;
 import com.vendora.catalog.IProductService;
-import com.vendora.notification.SseEmitterService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,7 +54,7 @@ class RefundServiceImplTest {
     @Mock IStoreService storeService;
     @Mock RefundRequestMapper refundRequestMapper;
     @Mock IProductService productService;
-    @Mock SseEmitterService sseEmitterService;
+    @Mock org.springframework.context.ApplicationEventPublisher events;
 
     @InjectMocks RefundServiceImpl refundService;
 
@@ -237,7 +236,6 @@ class RefundServiceImplTest {
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
-        doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
 
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
@@ -274,7 +272,6 @@ class RefundServiceImplTest {
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
-        doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
 
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
@@ -287,7 +284,7 @@ class RefundServiceImplTest {
     }
 
     @Test
-    void approveRefund_sends_sse_notification_to_buyer() throws Exception {
+    void approveRefund_publishes_the_decision() throws Exception {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
         when(paymentRecords.findByOrderId(masterOrder.getId())).thenReturn(Optional.of(payment));
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -304,7 +301,8 @@ class RefundServiceImplTest {
             refundService.approveRefund(refundRequest.getId(), store.getId(), seller.getId());
         }
 
-        verify(sseEmitterService).sendToUser(eq(buyer.getId()), eq("REFUND_APPROVED"), any());
+        verify(events).publishEvent(argThat((com.vendora.refund.RefundDecided e) -> e.refundId().equals(refundRequest.getId())
+                && e.result() == RefundRequestStatus.REFUNDED));
     }
 
     @Test
@@ -381,13 +379,13 @@ class RefundServiceImplTest {
         when(refundRequestRepository.findById(refundRequest.getId())).thenReturn(Optional.of(refundRequest));
         when(refundRequestRepository.save(any(RefundRequest.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
-        doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
 
         refundService.rejectRefund(refundRequest.getId(), request, store.getId(), seller.getId());
 
         assertEquals(RefundRequestStatus.REJECTED, refundRequest.getStatus());
         assertEquals(rejectionReason, refundRequest.getRejectionReason());
-        verify(sseEmitterService).sendToUser(eq(buyer.getId()), eq("REFUND_REJECTED"), any());
+        verify(events).publishEvent(argThat((com.vendora.refund.RefundDecided e) -> e.refundId().equals(refundRequest.getId())
+                && e.result() == RefundRequestStatus.REJECTED));
     }
 
     @Test
@@ -412,7 +410,6 @@ class RefundServiceImplTest {
         when(paymentRecords.save(any(Payment.class))).thenAnswer(inv -> inv.getArgument(0));
         when(refundRequestMapper.toDto(any(RefundRequest.class))).thenReturn(new DtoRefundResponse());
         doNothing().when(productService).increaseStock(any(), anyInt());
-        doNothing().when(sseEmitterService).sendToUser(any(), any(), any());
 
         try (MockedStatic<Refund> mockedRefund = Mockito.mockStatic(Refund.class)) {
             mockedRefund.when(() -> Refund.create(any(RefundCreateParams.class))).thenReturn(null);
