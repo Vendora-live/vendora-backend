@@ -4,16 +4,19 @@ import com.vendora.shared.web.RestBaseController;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.vendora.payment.dto.DtoPayment;
 import com.vendora.payment.dto.DtoPaymentIntentResponse;
-import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.payment.domain.PaymentProvider;
 import com.vendora.payment.IPaymentService;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.shared.utils.RootEntity;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.TreeMap;
 
 @RestController
 @RequestMapping("/api/payments")
@@ -46,22 +49,14 @@ public class RestPaymentControllerImpl extends RestBaseController implements IRe
         return ok(paymentService.hasSuccessfulPayment(orderId, getUserIdByToken(userDetails)));
     }
 
-    @PutMapping("/order/{orderId}/status")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Override
-    public RootEntity<DtoPayment> updatePaymentStatus(
-            @PathVariable Long orderId,
-            @RequestParam PaymentStatus newStatus,
-            @RequestParam(required = false) String transactionKey) {
-        return ok(paymentService.updatePaymentStatus(orderId, newStatus, transactionKey, null));
-    }
-
     @PostMapping("/webhook")
     @Override
     public RootEntity<Void> handleStripeWebhook(
             @RequestBody String payload,
-            @RequestHeader("Stripe-Signature") String sigHeader) {
-        paymentService.handleStripeWebhook(payload, sigHeader);
+            @RequestHeader HttpHeaders headers) {
+        Map<String, String> anyCase = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        anyCase.putAll(headers.toSingleValueMap());
+        paymentService.handleWebhook(PaymentProvider.STRIPE, payload, anyCase);
         return ok();
     }
 

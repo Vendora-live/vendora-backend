@@ -76,6 +76,8 @@ public enum MessageType {
     NO_PAYMENT_FOUND("7003", "No payment found for this order"),
     PAYMENT_ALREADY_EXISTS("7004", "Payment for this order is already exists!"),
     PAYMENT_FAILED("7005", "ERROR: Payment failed for this order."),
+    PAYMENT_PROVIDER_UNAVAILABLE("7006", "The payment provider is not available right now. Please try again shortly.", HttpStatus.SERVICE_UNAVAILABLE),
+    PAYMENT_WEBHOOK_INVALID("7007", "Invalid payment notification."),
 
     // Shipment
     SHIPMENT_NOT_FOUND_FOR_TR_NUM("8001", "Shipment not found for this tracking number"),

@@ -1,5 +1,10 @@
 package com.vendora.integration;
 
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.vendora.payment.PaidInfo;
+import com.vendora.payment.domain.PaymentProvider;
 import com.vendora.order.domain.OrderTestStates;
 import com.vendora.account.domain.Address;
 import com.vendora.account.domain.User;
@@ -75,8 +80,16 @@ public abstract class BaseIntegrationTest {
         REDIS.start();
     }
 
+    /** Plays Stripe for every test; stub by unique ids, nothing is reset between tests. */
+    protected static final WireMockServer STRIPE = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+
+    static {
+        STRIPE.start();
+    }
+
     @DynamicPropertySource
     static void dynamicProperties(DynamicPropertyRegistry registry) {
+        registry.add("stripe.api-base", STRIPE::baseUrl);
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -241,6 +254,19 @@ public abstract class BaseIntegrationTest {
         payment.setTransactionKey(sessionId);
         payment.setPaymentIntentId(paymentIntentId);
         return paymentRepository.save(payment);
+    }
+
+    /** What Stripe answers when asked about this intent; every test order costs 100.00. */
+    protected static void stubIntent(String intentId, String status) {
+        STRIPE.stubFor(WireMock.get("/v1/payment_intents/" + intentId).willReturn(WireMock.okJson("""
+                {"id":"%s","object":"payment_intent","status":"%s","amount":10000,"amount_received":10000,
+                 "currency":"try","client_secret":"%s_secret"}""".formatted(intentId, status, intentId))));
+    }
+
+    /** The provider reports the full price of the order as paid. */
+    protected PaidInfo paid(Long orderId, String transactionKey, String chargeRef) {
+        return new PaidInfo(PaymentProvider.STRIPE, transactionKey, chargeRef,
+                orderRepository.findById(orderId).orElseThrow().getGrandTotal(), "TRY");
     }
 
     protected String tokenFor(User user) {

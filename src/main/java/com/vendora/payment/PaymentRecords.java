@@ -6,6 +6,7 @@ import com.vendora.payment.internal.PaymentRepository;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -20,26 +21,40 @@ import java.util.Optional;
 public class PaymentRecords {
 
     private final PaymentRepository paymentRepository;
+    private final EntityManager entityManager;
 
     public Optional<Payment> findByOrderId(Long orderId) {
         return paymentRepository.findByOrderId(orderId);
+    }
+
+    /**
+     * Call with the master order locked. Re-reads the row: an entity loaded earlier in the same request
+     * (Open-Session-in-View) can be older than the lock.
+     */
+    public Optional<Payment> findCurrent(Long lockedOrderId) {
+        Optional<Payment> payment = paymentRepository.findByOrderId(lockedOrderId);
+        payment.ifPresent(entityManager::refresh);
+        return payment;
     }
 
     public Payment save(Payment payment) {
         return paymentRepository.save(payment);
     }
 
-    /** PENDING payment of the order -> SUCCESS; a null key keeps the stored one. Call inside a transaction. */
-    public void markSucceeded(Long orderId, String transactionKey, String paymentIntentId) {
-        Payment payment = paymentRepository.findByOrderIdAndStatus(orderId, PaymentStatus.PENDING)
-                .orElseThrow(() -> new BaseException(
-                        new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
+    /**
+     * The payment of the order -> SUCCESS; a null key keeps the stored one. FAILED is fine too: an older attempt
+     * may have expired before the one that was paid. Call with the order locked.
+     */
+    public void markSucceeded(Long orderId, PaidInfo paid) {
+        Payment payment = findCurrent(orderId).orElseThrow(() -> new BaseException(
+                new ErrorMessage(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, orderId.toString())));
         payment.setStatus(PaymentStatus.SUCCESS);
-        if (transactionKey != null) {
-            payment.setTransactionKey(transactionKey);
+        payment.setProvider(paid.provider());
+        if (paid.transactionKey() != null) {
+            payment.setTransactionKey(paid.transactionKey());
         }
-        if (paymentIntentId != null) {
-            payment.setPaymentIntentId(paymentIntentId);
+        if (paid.paymentIntentId() != null) {
+            payment.setPaymentIntentId(paid.paymentIntentId());
         }
         paymentRepository.save(payment);
     }

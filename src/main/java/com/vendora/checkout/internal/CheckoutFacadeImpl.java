@@ -1,6 +1,5 @@
 package com.vendora.checkout.internal;
 
-import com.stripe.exception.StripeException;
 import com.vendora.checkout.CheckoutFacade;
 import com.vendora.order.CancelReason;
 import com.vendora.order.IOrderService;
@@ -10,6 +9,7 @@ import com.vendora.order.dto.DtoOrder;
 import com.vendora.order.dto.DtoOrderRequest;
 import com.vendora.payment.PaidInfo;
 import com.vendora.payment.PaymentCompletion;
+import com.vendora.payment.PaymentProviderException;
 import com.vendora.payment.PaymentReconciler;
 import com.vendora.payment.PaymentRecords;
 import com.vendora.payment.domain.Payment;
@@ -75,7 +75,7 @@ class CheckoutFacadeImpl implements CheckoutFacade {
         boolean unpaid;
         try {
             unpaid = providerSaysUnpaid(masterOrderId);
-        } catch (StripeException e) {
+        } catch (PaymentProviderException e) {
             throw new BaseException(new ErrorMessage(MessageType.ORDER_CANNOT_BE_CANCELLED, "payment check failed, try again"));
         }
         if (!unpaid) {
@@ -97,7 +97,7 @@ class CheckoutFacadeImpl implements CheckoutFacade {
             if (!providerSaysUnpaid(masterOrderId)) {
                 return false;
             }
-        } catch (StripeException e) {
+        } catch (PaymentProviderException e) {
             log.warn("[Checkout] Could not ask the payment provider about order {}: {}", masterOrderId, e.getMessage());
             return false;
         }
@@ -112,7 +112,7 @@ class CheckoutFacadeImpl implements CheckoutFacade {
     }
 
     /** Nothing locked here: may mark the order paid in its own transaction. False = paid or in flight. */
-    private boolean providerSaysUnpaid(Long masterOrderId) throws StripeException {
+    private boolean providerSaysUnpaid(Long masterOrderId) {
         Payment payment = paymentRecords.findByOrderId(masterOrderId).orElse(null);
         return payment == null || paymentReconciler.closeIfUnpaid(payment);
     }

@@ -22,9 +22,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query("SELECT p FROM Payment p WHERE p.order.user.id = :userId")
     Page<Payment> findByUserId(@Param("userId") Long userId, Pageable pageable);
 
-    @Query("SELECT p FROM Payment p WHERE p.order.id = :orderId AND p.status = :status")
-    Optional<Payment> findByOrderIdAndStatus(@Param("orderId") Long orderId, @Param("status")PaymentStatus status);
-
     Optional<Payment> findByTransactionKey(String transactionKey);
 
     /** Reconcile sweep: PENDING payments that may have lost their webhook. */

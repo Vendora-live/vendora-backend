@@ -19,7 +19,6 @@ import com.vendora.notification.internal.SnsMailTransportTest;
 import com.vendora.notification.internal.OutgoingMail;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderStatus;
-import com.vendora.payment.PaidInfo;
 import com.vendora.store.domain.Store;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -107,7 +106,7 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
     }
 
     private void pay() {
-        checkoutFacade.completePayment(master.getId(), new PaidInfo("cs_1", "pi_" + uid()));
+        checkoutFacade.completePayment(master.getId(), paid(master.getId(), "cs_1", "pi_" + uid()));
     }
 
     private List<OutgoingMail> mailsTo(User user) {

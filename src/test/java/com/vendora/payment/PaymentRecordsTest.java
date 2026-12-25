@@ -23,7 +23,12 @@ class PaymentRecordsTest {
     private static final Long ORDER_ID = 7L;
 
     @Mock PaymentRepository paymentRepository;
+    @Mock jakarta.persistence.EntityManager entityManager;
     @InjectMocks PaymentRecords paymentRecords;
+
+    private static PaidInfo paid(String key, String charge) {
+        return new PaidInfo(com.vendora.payment.domain.PaymentProvider.STRIPE, key, charge, java.math.BigDecimal.TEN, "TRY");
+    }
 
     private Payment payment(PaymentStatus status) {
         Payment p = new Payment();
@@ -35,9 +40,9 @@ class PaymentRecordsTest {
     @Test
     void markSucceeded_turns_the_pending_payment_into_SUCCESS_and_sets_the_keys() {
         Payment p = payment(PaymentStatus.PENDING);
-        when(paymentRepository.findByOrderIdAndStatus(ORDER_ID, PaymentStatus.PENDING)).thenReturn(Optional.of(p));
+        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.of(p));
 
-        paymentRecords.markSucceeded(ORDER_ID, "cs_1", "pi_1");
+        paymentRecords.markSucceeded(ORDER_ID, paid("cs_1", "pi_1"));
 
         assertEquals(PaymentStatus.SUCCESS, p.getStatus());
         assertEquals("cs_1", p.getTransactionKey());
@@ -48,19 +53,30 @@ class PaymentRecordsTest {
     @Test
     void markSucceeded_keeps_a_key_that_is_not_given() {
         Payment p = payment(PaymentStatus.PENDING);
-        when(paymentRepository.findByOrderIdAndStatus(ORDER_ID, PaymentStatus.PENDING)).thenReturn(Optional.of(p));
+        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.of(p));
 
-        paymentRecords.markSucceeded(ORDER_ID, null, "pi_1");
+        paymentRecords.markSucceeded(ORDER_ID, paid(null, "pi_1"));
 
         assertEquals("pi_old", p.getTransactionKey());
         assertEquals("pi_1", p.getPaymentIntentId());
     }
 
+    /** The first page expired (FAILED), the second one was paid: the money counts. */
     @Test
-    void markSucceeded_without_a_pending_payment_throws_NO_PAYMENT_FOUND() {
-        when(paymentRepository.findByOrderIdAndStatus(ORDER_ID, PaymentStatus.PENDING)).thenReturn(Optional.empty());
+    void markSucceeded_accepts_a_payment_whose_earlier_attempt_expired() {
+        Payment p = payment(PaymentStatus.FAILED);
+        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.of(p));
 
-        BaseException ex = assertThrows(BaseException.class, () -> paymentRecords.markSucceeded(ORDER_ID, "cs", "pi"));
+        paymentRecords.markSucceeded(ORDER_ID, paid("cs_2", "pi_2"));
+
+        assertEquals(PaymentStatus.SUCCESS, p.getStatus());
+    }
+
+    @Test
+    void markSucceeded_without_a_payment_throws_NO_PAYMENT_FOUND() {
+        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.empty());
+
+        BaseException ex = assertThrows(BaseException.class, () -> paymentRecords.markSucceeded(ORDER_ID, paid("cs", "pi")));
 
         assertEquals(MessageType.NO_PAYMENT_FOUND_FOR_THIS_ORDER, ex.getMessageType());
     }

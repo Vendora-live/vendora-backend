@@ -3,10 +3,10 @@ package com.vendora.payment.web;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.vendora.payment.dto.DtoPayment;
 import com.vendora.payment.dto.DtoPaymentIntentResponse;
-import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.shared.utils.RootEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.userdetails.UserDetails;
 
 public interface IRestPaymentController {
@@ -19,9 +19,7 @@ public interface IRestPaymentController {
 
     RootEntity<Boolean> hasSuccessfulPayment(Long orderId, UserDetails userDetails);
 
-    RootEntity<DtoPayment> updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey);
-
-    RootEntity<Void> handleStripeWebhook(String payload, String sigHeader);
+    RootEntity<Void> handleStripeWebhook(String payload, HttpHeaders headers);
 
     RootEntity<DtoPaymentIntentResponse> createPaymentIntent(Long orderId, UserDetails userDetails);
 }

@@ -182,7 +182,8 @@ class SmokeE2E {
         String event = """
                 {"id":"evt_e2e","object":"event","api_version":"%s","type":"checkout.session.completed",
                  "data":{"object":{"id":"cs_test_e2e","object":"checkout.session","payment_intent":"pi_e2e",
-                 "metadata":{"orderId":"%d"}}}}""".formatted(Stripe.API_VERSION, orderId);
+                 "payment_status":"paid","amount_total":5100,"currency":"try",
+                 "metadata":{"orderId":"%d","site":"http://localhost:4200"}}}}""".formatted(Stripe.API_VERSION, orderId);
 
         // a forged signature must change nothing
         Resp forged = webhook(event, "whsec_not_the_real_secret");
