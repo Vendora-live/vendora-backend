@@ -1,5 +1,8 @@
 package com.vendora.payment.web;
 
+import com.vendora.payment.domain.PaymentProvider;
+import org.springframework.http.ResponseEntity;
+import java.util.List;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.vendora.payment.dto.DtoPayment;
 import com.vendora.payment.dto.DtoPaymentIntentResponse;
@@ -11,6 +14,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 public interface IRestPaymentController {
 
+    RootEntity<List<PaymentProvider>> findMethods();
+
     RootEntity<DtoPayment> createPayment(DtoPaymentRequest request, UserDetails userDetails);
 
     RootEntity<DtoPayment> findPaymentByOrderId(Long orderId, UserDetails userDetails);
@@ -20,6 +25,10 @@ public interface IRestPaymentController {
     RootEntity<Boolean> hasSuccessfulPayment(Long orderId, UserDetails userDetails);
 
     RootEntity<Void> handleStripeWebhook(String payload, HttpHeaders headers);
+
+    RootEntity<Void> handleIyzicoWebhook(String payload, HttpHeaders headers);
+
+    ResponseEntity<Void> returnFromIyzico(String token);
 
     RootEntity<DtoPaymentIntentResponse> createPaymentIntent(Long orderId, UserDetails userDetails);
 }

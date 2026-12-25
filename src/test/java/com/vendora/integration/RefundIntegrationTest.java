@@ -375,4 +375,41 @@ class RefundIntegrationTest extends BaseIntegrationTest {
         STRIPE.verify(1, refundCallsFor(s.payment()).withRequestBody(containing("amount=5000")));
         assertEquals(0, new java.math.BigDecimal("50.00").compareTo(refund(big).getRefundAmount()));
     }
+
+    /** Two backends run the job; iyzico would really pay the same refund twice. */
+    @Test
+    void aWaitingRefundIsAskedAgainByOneWorkerAtATime() throws Exception {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        stubRefund(s.payment(), aResponse().withFault(Fault.EMPTY_RESPONSE));
+        approve(s, id);
+        waitingSince(id, LocalDateTime.now().minusMinutes(3));
+        int before = keysSentFor(s.payment()).size();
+        stubRefund(s.payment(), okJson("{\"id\":\"re_ok\",\"object\":\"refund\",\"status\":\"succeeded\"}").withFixedDelay(800));
+
+        var first = CompletableFuture.runAsync(refundExecution::finishWaiting);
+        var second = CompletableFuture.runAsync(refundExecution::finishWaiting);
+        CompletableFuture.allOf(first, second).get(30, TimeUnit.SECONDS);
+
+        assertEquals(1, keysSentFor(s.payment()).size() - before);
+        assertEquals(RefundRequestStatus.REFUNDED, refund(id).getStatus());
+    }
+
+    @Test
+    void aFreeItemIsTakenBackWithoutAskingTheProvider() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Payment payment = paymentRepository.findByOrderId(s.master().getId()).orElseThrow();
+        payment.setAmount(java.math.BigDecimal.ZERO);
+        payment.setPaymentIntentId(null);
+        paymentRepository.save(payment);
+        Long id = requestRefund(s, s.item());
+        RefundRequest refund = refund(id);
+        refund.setRefundAmount(java.math.BigDecimal.ZERO);
+        refundRequestRepository.save(refund);
+
+        assertEquals("REFUNDED", approve(s, id).getBody().path("payload").path("status").asText());
+
+        assertEquals(102, stock(s));
+        assertEquals(List.of(), keysSentFor(s.payment()));
+    }
 }

@@ -17,6 +17,11 @@ public class PaymentGateways {
         adapters.forEach(adapter -> gateways.put(adapter.provider(), new ResilientGateway(adapter)));
     }
 
+    /** Providers that are set up here, Stripe first. */
+    public List<PaymentProvider> available() {
+        return List.copyOf(gateways.keySet());
+    }
+
     public PaymentGateway get(PaymentProvider provider) {
         PaymentGateway gateway = gateways.get(provider);
         if (gateway == null) {

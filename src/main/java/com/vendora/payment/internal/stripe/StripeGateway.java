@@ -83,16 +83,16 @@ public class StripeGateway implements PaymentGateway {
         return call(() -> switch (request.mode()) {
             case WEB_PAGE -> {
                 Session session = stripe.checkout().sessions().create(checkoutPage(request));
-                yield new StartedPayment(session.getId(), session.getUrl(), null);
+                yield new StartedPayment(session.getId(), session.getUrl(), null, null);
             }
             case MOBILE_SHEET -> {
                 PaymentIntent intent = stripe.paymentIntents().create(PaymentIntentCreateParams.builder()
                         .setAmount(toMinor(request.amount()))
                         .setCurrency(request.currency().toLowerCase(Locale.ROOT))
-                        .setReceiptEmail(request.buyerEmail())
+                        .setReceiptEmail(request.buyer().email())
                         .putAllMetadata(metadata(request))
                         .build());
-                yield new StartedPayment(intent.getId(), null, intent.getClientSecret());
+                yield new StartedPayment(intent.getId(), null, intent.getClientSecret(), null);
             }
         });
     }
@@ -102,7 +102,7 @@ public class StripeGateway implements PaymentGateway {
                 .setMode(SessionCreateParams.Mode.PAYMENT)
                 .setSuccessUrl(request.successUrl())
                 .setCancelUrl(request.cancelUrl())
-                .setCustomerEmail(request.buyerEmail())
+                .setCustomerEmail(request.buyer().email())
                 .putAllMetadata(metadata(request))
                 .setPaymentIntentData(SessionCreateParams.PaymentIntentData.builder()
                         .putAllMetadata(metadata(request))

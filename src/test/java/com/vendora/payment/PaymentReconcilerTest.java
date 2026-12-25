@@ -42,7 +42,7 @@ class PaymentReconcilerTest {
     @BeforeEach
     void setUp() {
         lenient().when(gateways.get(PaymentProvider.STRIPE)).thenReturn(gateway);
-        reconciler = new PaymentReconciler(paymentRepository, paymentCompletion, gateways, mock(PlatformTransactionManager.class));
+        reconciler = new PaymentReconciler(paymentRepository, mock(com.vendora.payment.internal.PaymentPageRepository.class), paymentCompletion, gateways, mock(PlatformTransactionManager.class));
     }
 
     private Payment pending(String ref) {

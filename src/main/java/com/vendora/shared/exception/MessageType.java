@@ -78,6 +78,7 @@ public enum MessageType {
     PAYMENT_FAILED("7005", "ERROR: Payment failed for this order."),
     PAYMENT_PROVIDER_UNAVAILABLE("7006", "The payment provider is not available right now. Please try again shortly.", HttpStatus.SERVICE_UNAVAILABLE),
     PAYMENT_WEBHOOK_INVALID("7007", "Invalid payment notification."),
+    PAYMENT_METHOD_NOT_AVAILABLE("7008", "This payment method is not available."),
 
     // Shipment
     SHIPMENT_NOT_FOUND_FOR_TR_NUM("8001", "Shipment not found for this tracking number"),

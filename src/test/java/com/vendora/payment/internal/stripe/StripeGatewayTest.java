@@ -68,7 +68,7 @@ class StripeGatewayTest {
     }
 
     private static PaymentStart order(PaymentStart.Mode mode) {
-        return new PaymentStart(7L, new BigDecimal("40.15"), "TRY", "buyer@test.com", mode, SITE + "/ok", SITE + "/no");
+        return new PaymentStart(7L, new BigDecimal("40.15"), "TRY", new PaymentStart.Buyer(3L, "A", "B", "buyer@test.com", "Street 1", "Istanbul"), mode, SITE + "/ok", SITE + "/no");
     }
 
     // ── start ────────────────────────────────────────────────────────────────
@@ -80,7 +80,7 @@ class StripeGatewayTest {
 
         StartedPayment started = gateway.start(order(PaymentStart.Mode.WEB_PAGE));
 
-        assertEquals(new StartedPayment("cs_1", "https://pay.test/1", null), started);
+        assertEquals(new StartedPayment("cs_1", "https://pay.test/1", null, null), started);
         String sent = lastBody("/v1/checkout/sessions");
         assertTrue(sent.contains("[unit_amount]=4015"), sent);
         assertTrue(sent.contains("[currency]=try"), sent);
@@ -94,7 +94,7 @@ class StripeGatewayTest {
         STRIPE.stubFor(post("/v1/payment_intents").willReturn(json(200,
                 "{\"id\":\"pi_1\",\"object\":\"payment_intent\",\"client_secret\":\"pi_1_secret\"}")));
 
-        assertEquals(new StartedPayment("pi_1", null, "pi_1_secret"), gateway.start(order(PaymentStart.Mode.MOBILE_SHEET)));
+        assertEquals(new StartedPayment("pi_1", null, "pi_1_secret", null), gateway.start(order(PaymentStart.Mode.MOBILE_SHEET)));
 
         String sent = lastBody("/v1/payment_intents");
         assertTrue(sent.contains("amount=4015"), sent);

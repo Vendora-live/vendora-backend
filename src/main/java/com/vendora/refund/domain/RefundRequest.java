@@ -59,6 +59,10 @@ public class RefundRequest extends BaseEntity {
     @Column
     private LocalDateTime processingSince;
 
+    /** When the job last sent it again; null = only the first try so far. */
+    @Column
+    private LocalDateTime askedAgainAt;
+
     /** Part of the idempotency key; grows only after the provider clearly refused. */
     @Column(nullable = false)
     @ColumnDefault("1")

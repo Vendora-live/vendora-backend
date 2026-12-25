@@ -88,6 +88,7 @@ public class SecurityConfig {
 
                         // payment
                         .requestMatchers("/api/payments/webhook").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payments/iyzico/webhook", "/api/payments/iyzico/callback").permitAll()
 
                         // refunds
                         .requestMatchers("/api/refunds/admin/**").hasRole("ADMIN")

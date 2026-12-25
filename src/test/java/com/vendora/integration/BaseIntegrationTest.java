@@ -83,13 +83,18 @@ public abstract class BaseIntegrationTest {
     /** Plays Stripe for every test; stub by unique ids, nothing is reset between tests. */
     protected static final WireMockServer STRIPE = new WireMockServer(WireMockConfiguration.options().dynamicPort());
 
+    /** Plays iyzico, same rules. */
+    protected static final WireMockServer IYZICO = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+
     static {
         STRIPE.start();
+        IYZICO.start();
     }
 
     @DynamicPropertySource
     static void dynamicProperties(DynamicPropertyRegistry registry) {
         registry.add("stripe.api-base", STRIPE::baseUrl);
+        registry.add("iyzico.base-url", IYZICO::baseUrl);
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);

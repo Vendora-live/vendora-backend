@@ -1,5 +1,8 @@
 package com.vendora.payment.internal;
 
+import com.vendora.account.domain.Address;
+import com.vendora.account.domain.User;
+import com.vendora.payment.PaidInfo;
 import com.vendora.order.IOrderService;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderStatus;
@@ -33,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Starting a payment is not one transaction: read what is needed, talk to the provider with nothing locked
@@ -45,6 +49,7 @@ public class PaymentServiceImpl implements IPaymentService {
     private static final String CURRENCY = "TRY";
 
     private final PaymentRepository paymentRepository;
+    private final PaymentPageRepository paymentPages;
     private final PaymentRecords paymentRecords;
     private final IOrderService orderService;
     private final PaymentMapper paymentMapper;
@@ -54,12 +59,14 @@ public class PaymentServiceImpl implements IPaymentService {
     private final TransactionTemplate transaction;
     private final String frontendBaseUrl;
 
-    public PaymentServiceImpl(PaymentRepository paymentRepository, PaymentRecords paymentRecords,
+    public PaymentServiceImpl(PaymentRepository paymentRepository, PaymentPageRepository paymentPages,
+                              PaymentRecords paymentRecords,
                               IOrderService orderService, PaymentMapper paymentMapper,
                               PaymentReconciler paymentReconciler, PaymentCompletion paymentCompletion,
                               PaymentGateways gateways, PlatformTransactionManager txManager,
                               @Value("${app.frontend.base-url}") String frontendBaseUrl) {
         this.paymentRepository = paymentRepository;
+        this.paymentPages = paymentPages;
         this.paymentRecords = paymentRecords;
         this.orderService = orderService;
         this.paymentMapper = paymentMapper;
@@ -92,20 +99,52 @@ public class PaymentServiceImpl implements IPaymentService {
     }
 
     @Override
+    public List<PaymentProvider> findMethods() {
+        return gateways.available();
+    }
+
+    @Override
     public DtoPayment createPayment(DtoPaymentRequest request, Long userId) {
+        PaymentProvider provider = request.getProvider() != null ? request.getProvider() : PaymentProvider.STRIPE;
+        if (!gateways.available().contains(provider)) {
+            throw new BaseException(new ErrorMessage(MessageType.PAYMENT_METHOD_NOT_AVAILABLE, provider.name()));
+        }
         Preparation prepared = prepare(request.getOrderId(), userId, PaymentStart.Mode.WEB_PAGE);
+        if (isFree(prepared)) {
+            return completeFree(prepared.start());
+        }
         closeOpenAttempt(prepared);
-        return open(prepared.start(), request.getPaymentMethod()).payment();
+        Opened opened = open(prepared.start(), request.getPaymentMethod(), provider);
+        opened.payment().setRedirectUrl(opened.started().redirectUrl());
+        return opened.payment();
+    }
+
+    private static boolean isFree(Preparation prepared) {
+        return prepared.start().amount().signum() == 0;
+    }
+
+    /** A coupon covered everything; providers refuse to charge 0. */
+    private DtoPayment completeFree(PaymentStart start) {
+        return transaction.execute(status -> {
+            save(start, PaymentMethod.CREDIT_CARD, PaymentProvider.STRIPE, new StartedPayment("free-" + start.orderId(), null, null, null));
+            paymentCompletion.completePayment(start.orderId(),
+                    new PaidInfo(PaymentProvider.STRIPE, null, null, start.amount(), start.currency()));
+            return paymentMapper.toDto(paymentRepository.findByOrderId(start.orderId()).orElseThrow());
+        });
     }
 
     @Override
     public DtoPaymentIntentResponse createPaymentIntent(Long orderId, Long userId) {
         Preparation prepared = prepare(orderId, userId, PaymentStart.Mode.MOBILE_SHEET);
+        if (isFree(prepared)) {
+            completeFree(prepared.start());
+            throw error(MessageType.PAYMENT_ALREADY_COMPLETED, orderId); // nothing to show a payment sheet for
+        }
         ProviderPayment reusable = closeOpenAttempt(prepared);
         if (reusable != null) {
             return new DtoPaymentIntentResponse(reusable.clientSecret(), reusable.providerRef());
         }
-        StartedPayment started = open(prepared.start(), PaymentMethod.CREDIT_CARD).started();
+        StartedPayment started = open(prepared.start(), PaymentMethod.CREDIT_CARD, PaymentProvider.STRIPE).started();
         return new DtoPaymentIntentResponse(started.clientSecret(), started.providerRef());
     }
 
@@ -114,12 +153,22 @@ public class PaymentServiceImpl implements IPaymentService {
             Order order = getOwnedOrder(orderId, userId);
             Payment payment = paymentRepository.findByOrderId(orderId).orElse(null);
             requirePayable(order, payment);
-            String returnUrl = frontendBaseUrl + "/individual/orders?payment=%s&orderId=" + orderId;
             return new Preparation(
-                    new PaymentStart(orderId, order.getGrandTotal(), CURRENCY, order.getUser().getEmail(), mode,
-                            returnUrl.formatted("success"), returnUrl.formatted("cancel")),
+                    new PaymentStart(orderId, order.getGrandTotal(), CURRENCY, buyerOf(order), mode,
+                            returnUrl("success", orderId), returnUrl("cancel", orderId)),
                     payment != null && payment.getStatus() == PaymentStatus.PENDING ? payment : null);
         });
+    }
+
+    private static PaymentStart.Buyer buyerOf(Order order) {
+        User user = order.getUser();
+        Address address = order.getAddress();
+        return new PaymentStart.Buyer(user.getId(), user.getFirstName(), user.getLastName(), user.getEmail(),
+                address.getFullAddress() + " " + address.getDistrict(), address.getCity());
+    }
+
+    private String returnUrl(String result, Long orderId) {
+        return frontendBaseUrl + "/individual/orders?payment=" + result + "&orderId=" + orderId;
     }
 
     private static void requirePayable(Order order, Payment payment) {
@@ -156,9 +205,12 @@ public class PaymentServiceImpl implements IPaymentService {
     private record Opened(StartedPayment started, DtoPayment payment) {
     }
 
-    private Opened open(PaymentStart start, PaymentMethod method) {
-        PaymentProvider provider = PaymentProvider.STRIPE;
+    private Opened open(PaymentStart start, PaymentMethod method, PaymentProvider provider) {
         StartedPayment started = gateways.get(provider).start(start);
+        if (started.payableFor() != null) { // remembered before the buyer can see the page
+            paymentPages.save(new PaymentPage(start.orderId(), provider, started.providerRef(),
+                    LocalDateTime.now().plus(started.payableFor())));
+        }
         try {
             return new Opened(started, transaction.execute(status -> save(start, method, provider, started)));
         } catch (RuntimeException e) {
@@ -199,6 +251,7 @@ public class PaymentServiceImpl implements IPaymentService {
         switch (notification.type()) {
             case PAID -> paymentCompletion.completePayment(notification.orderId(), notification.payment().toPaidInfo(provider));
             case EXPIRED -> transaction.executeWithoutResult(status -> expire(notification));
+            case LOOK -> paymentReconciler.checkPage(provider, notification.payment().providerRef());
             case IGNORED -> { /* nothing for us */ }
         }
     }
@@ -213,6 +266,24 @@ public class PaymentServiceImpl implements IPaymentService {
                     payment.setStatus(PaymentStatus.FAILED);
                     paymentRepository.save(payment);
                 });
+    }
+
+    @Override
+    public String finishPage(PaymentProvider provider, String providerRef) {
+        Optional<PaymentPage> page = paymentPages.findByProviderAndProviderRef(provider, providerRef);
+        if (page.isEmpty()) {
+            return frontendBaseUrl + "/individual/orders";
+        }
+        Long orderId = page.get().getOrderId();
+        try {
+            paymentReconciler.checkPage(provider, providerRef);
+        } catch (PaymentProviderException e) {
+            log.warn("[Payment] Could not ask {} about order {}, the job will: {}", provider, orderId, e.getMessage());
+            return returnUrl("pending", orderId);
+        }
+        boolean paid = paymentRepository.findByOrderId(orderId)
+                .filter(payment -> payment.getStatus() == PaymentStatus.SUCCESS).isPresent();
+        return returnUrl(paid ? "success" : "cancel", orderId);
     }
 
     // ── reading ──────────────────────────────────────────────────────────────

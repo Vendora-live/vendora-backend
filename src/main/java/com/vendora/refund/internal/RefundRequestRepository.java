@@ -44,7 +44,8 @@ public interface RefundRequestRepository extends JpaRepository<RefundRequest, Lo
             + "AND r.id <> :refundId AND r.status IN ('REFUNDED', 'APPROVED')")
     BigDecimal sumCommittedAmount(@Param("masterOrderId") Long masterOrderId, @Param("refundId") Long refundId);
 
-    @Query("SELECT r.id FROM RefundRequest r WHERE r.status = 'APPROVED' AND r.processingSince < :before ORDER BY r.id")
+    @Query("SELECT r.id FROM RefundRequest r WHERE r.status = 'APPROVED' AND r.processingSince < :before "
+            + "AND (r.askedAgainAt IS NULL OR r.askedAgainAt < :before) ORDER BY r.id")
     List<Long> findWaitingSince(@Param("before") LocalDateTime before);
 
     Page<RefundRequest> findAllByOrderByCreatedAtDesc(Pageable pageable);

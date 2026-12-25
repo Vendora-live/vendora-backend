@@ -74,8 +74,10 @@ public class RefundExecution {
     }
 
     RefundOutcome execute(Instruction instruction) {
-        RefundOutcome outcome = paymentRefunds.refund(instruction.provider(), instruction.chargeRef(),
-                instruction.amount(), instruction.idempotencyKey());
+        RefundOutcome outcome = instruction.amount().signum() == 0
+                ? RefundOutcome.succeeded(null) // the item was free: only stock and status change
+                : paymentRefunds.refund(instruction.provider(), instruction.chargeRef(),
+                        instruction.amount(), instruction.idempotencyKey());
         switch (outcome.result()) {
             case SUCCEEDED -> transaction.executeWithoutResult(status -> finish(instruction, outcome));
             case REJECTED -> {
@@ -119,6 +121,9 @@ public class RefundExecution {
     private void updatePayment(Order master) {
         Payment payment = paymentRecords.findCurrent(master.getId()).orElseThrow();
         BigDecimal refunded = refundRequestRepository.sumRefundedAmountByMasterOrderId(master.getId());
+        if (refunded.signum() == 0 && payment.getAmount().signum() > 0) {
+            return; // only a free item came back
+        }
         payment.setStatus(refunded.compareTo(payment.getAmount()) >= 0
                 ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED);
         paymentRecords.save(payment);
@@ -144,16 +149,20 @@ public class RefundExecution {
         Long masterOrderId = refundRequestRepository.findMasterOrderId(refundId).orElseThrow();
         orderService.lockMasterOrder(masterOrderId);
         RefundRequest refund = refundRequestRepository.findById(refundId).orElseThrow();
-        if (refund.getStatus() != RefundRequestStatus.APPROVED || refund.getProcessingSince() == null) {
-            return null;
+        LocalDateTime now = LocalDateTime.now();
+        if (refund.getStatus() != RefundRequestStatus.APPROVED || refund.getProcessingSince() == null
+                || (refund.getAskedAgainAt() != null && refund.getAskedAgainAt().isAfter(now.minus(ASK_AGAIN_AFTER)))) {
+            return null; // answered, or another backend is asking right now
         }
-        if (refund.getProcessingSince().isBefore(LocalDateTime.now().minus(KEY_IS_SAFE_FOR))) {
+        if (refund.getProcessingSince().isBefore(now.minus(KEY_IS_SAFE_FOR))) {
             refund.setProcessingSince(null); // reported once, then left alone
             refundRequestRepository.save(refund);
             log.error("[Refund] Request {} (order {}) has had no clear answer for 23 h, no longer retried - "
                     + "look up {} at the provider and settle it by hand", refundId, masterOrderId, "refund-" + refundId + "-" + refund.getAttempt());
             return null;
         }
+        refund.setAskedAgainAt(now);
+        refundRequestRepository.save(refund);
         return Instruction.of(refund, paymentRecords.findByOrderId(masterOrderId).orElseThrow());
     }
 }

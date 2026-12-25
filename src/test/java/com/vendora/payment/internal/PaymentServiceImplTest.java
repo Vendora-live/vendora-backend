@@ -49,7 +49,7 @@ class PaymentServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        paymentService = new PaymentServiceImpl(paymentRepository, paymentRecords, orderService, paymentMapper,
+        paymentService = new PaymentServiceImpl(paymentRepository, mock(PaymentPageRepository.class), paymentRecords, orderService, paymentMapper,
                 paymentReconciler, paymentCompletion, gateways,
                 mock(org.springframework.transaction.PlatformTransactionManager.class), "http://localhost:4200");
         User owner = new User();
@@ -58,6 +58,8 @@ class PaymentServiceImplTest {
         order.setId(ORDER_ID);
         order.setUser(owner);
         OrderTestStates.withStatus(order, OrderStatus.CANCELLED); // owner path stops before any Stripe call
+        order.setAddress(new com.vendora.account.domain.Address());
+        lenient().when(gateways.available()).thenReturn(java.util.List.of(PaymentProvider.STRIPE));
         lenient().when(orderService.findEntityOrderById(ORDER_ID)).thenReturn(order);
     }
 
@@ -173,7 +175,7 @@ class PaymentServiceImplTest {
         ProviderPayment open = found(ProviderPayment.Status.OPEN, "cs_old", null);
         when(paymentReconciler.check(payment)).thenReturn(open);
         when(paymentReconciler.closeIfUnpaid(payment, open)).thenReturn(true);
-        when(gateway.start(any())).thenReturn(new StartedPayment("pi_new", null, "secret_new"));
+        when(gateway.start(any())).thenReturn(new StartedPayment("pi_new", null, "secret_new", null));
 
         assertEquals("secret_new", paymentService.createPaymentIntent(ORDER_ID, OWNER_ID).getClientSecret());
 
@@ -205,7 +207,7 @@ class PaymentServiceImplTest {
         payment.setStatus(PaymentStatus.FAILED);
         when(gateway.start(any())).thenAnswer(inv -> {
             OrderTestStates.withStatus(order, OrderStatus.CANCELLED);
-            return new StartedPayment("cs_new", "https://pay", null);
+            return new StartedPayment("cs_new", "https://pay", null, null);
         });
 
         assertType(MessageType.ORDER_ALREADY_CANCELLED,
@@ -213,6 +215,17 @@ class PaymentServiceImplTest {
 
         verify(gateway).close("cs_new");
         verify(paymentRepository, never()).save(any());
+    }
+
+    @Test
+    void a_provider_that_is_not_set_up_is_refused_before_anything_happens() {
+        DtoPaymentRequest r = request();
+        r.setProvider(PaymentProvider.IYZICO);
+
+        assertType(MessageType.PAYMENT_METHOD_NOT_AVAILABLE,
+                assertThrows(BaseException.class, () -> paymentService.createPayment(r, OWNER_ID)));
+
+        verifyNoInteractions(paymentRepository, gateway);
     }
 
     @Test

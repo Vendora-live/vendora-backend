@@ -156,18 +156,20 @@ public class RefundServiceImpl implements IRefundService {
         Payment payment = paymentRecords.findCurrent(masterOrderId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND, masterOrderId.toString())));
 
-        if (payment.getPaymentIntentId() == null) {
-            throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, refundId.toString()));
-        }
+        if (refundRequest.getRefundAmount().signum() > 0) { // a coupon can make an item free
+            if (payment.getPaymentIntentId() == null) {
+                throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, refundId.toString()));
+            }
 
-        // Orders from before the discount was spread over items carry item discounts of 0:
-        // never send more than what is left of the payment.
-        BigDecimal remaining = payment.getAmount()
-                .subtract(refundRequestRepository.sumCommittedAmount(masterOrderId, refundId));
-        if (remaining.signum() <= 0) {
-            throw new BaseException(new ErrorMessage(MessageType.REFUND_EXCEEDS_PAYMENT, refundId.toString()));
+            // Orders from before the discount was spread over items carry item discounts of 0:
+            // never send more than what is left of the payment.
+            BigDecimal remaining = payment.getAmount()
+                    .subtract(refundRequestRepository.sumCommittedAmount(masterOrderId, refundId));
+            if (remaining.signum() <= 0) {
+                throw new BaseException(new ErrorMessage(MessageType.REFUND_EXCEEDS_PAYMENT, refundId.toString()));
+            }
+            refundRequest.setRefundAmount(refundRequest.getRefundAmount().min(remaining));
         }
-        refundRequest.setRefundAmount(refundRequest.getRefundAmount().min(remaining));
 
         if (refundRequest.getStatus() == RefundRequestStatus.FAILED) {
             refundRequest.setAttempt(refundRequest.getAttempt() + 1); // clearly refused before: a new try needs a new key
