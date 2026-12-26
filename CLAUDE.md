@@ -103,7 +103,7 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → APPROVE
 - `User.firstName/lastName` (nullable, 50): public names come from `account/ReviewerName.of(user)` (`Furkan D.`, falls back to the e-mail mask `F*** D***` for users without names), never the raw email. Names are edited via `PUT /api/customer-profiles/my-profile/update`. `DtoProduct.averageRating/reviewCount` are filled by one grouped query (`ReviewRepository.findRatingStats`) — keep it batched for lists.
 - `@Async` methods (mails) get plain values or ids only, never JPA entities: the mail thread would lazy-load through the caller's Hibernate session and crash the caller (was a webhook 500: "Illegal pop() with non-matching JdbcValuesSourceProcessingState").
 - `String.format` with numbers always needs a `Locale`: dev machines are Turkish (`39,98`), CI and Docker are English (`39.98`).
-- CI (`.github/workflows/ci.yml`) runs tests on every branch and PR and never deploys. `release.yml` (by hand or a `v*` tag) runs CI, then pushes the image to GHCR; there is no deploy job yet.
+- CI (`.github/workflows/ci.yml`) runs tests on every branch and PR and never deploys. `release.yml` (every merge to `main`, by hand or a `v*` tag) runs CI, then pushes the image to GHCR; there is no deploy job yet.
 
 ## Architecture direction (Phase 5)
 Done: modules (5.2), State + checkout Facade (5.3), domain events (Observer) + transactional outbox + mail Strategy/Template Method (5.4), storage Strategy (5.4b). payment Adapter/Factory/Decorator + safe refunds (5.5a), iyzico (5.5b). Next: coupon Strategy (5.9). Messaging is AWS SNS + SQS + Lambda (not RabbitMQ), switched on in Phase 6. Patterns only where they remove real complexity.
