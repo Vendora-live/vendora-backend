@@ -9,8 +9,11 @@ import com.vendora.shared.web.RestBaseController;
 import com.vendora.shared.utils.RootEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
 
 @RestController
 @RequiredArgsConstructor
@@ -44,5 +47,10 @@ public class RestNotificationControllerImpl extends RestBaseController implement
     @Override
     public SseEmitter stream(UserDetails userDetails) {
         return sseEmitterService.createEmitter(getUserIdByToken(userDetails));
+    }
+
+    /** A live connection whose tab was closed. Nobody is left to answer, and without this Tomcat logs it as an error. */
+    @ExceptionHandler(IOException.class)
+    void clientIsGone() {
     }
 }

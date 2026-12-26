@@ -375,6 +375,20 @@ class NotificationIntegrationTest extends BaseIntegrationTest {
         assertFalse(output.getAll().contains("AuthorizationDeniedException"), "async dispatch must not be denied");
     }
 
+    @Test
+    void aTabThatIsClosedLeavesNoErrorInTheLog(CapturedOutput output) throws Exception {
+        Tab tab = new Tab(buyer);
+        tab.close();
+
+        String message = "{\"userId\":" + buyer.getId() + ",\"event\":\"notification\",\"data\":\"late\"}";
+        for (int i = 0; i < 5; i++) { // the first write after a close can still succeed
+            redis.convertAndSend("live-updates", message);
+            Thread.sleep(200);
+        }
+
+        assertFalse(output.getAll().contains("threw exception"), "a closed tab is not an error");
+    }
+
     // ── favourites ──
 
     @Test
