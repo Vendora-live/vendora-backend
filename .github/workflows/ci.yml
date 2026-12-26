@@ -1,10 +1,10 @@
 name: CI — Backend
 
 # Tests only, never deploys. Runs on every branch and every PR;
-# release.yml calls it before building and deploying.
+# on main and on tags release.yml calls it before building the image.
 on:
   push:
-    branches: ['**']   # all branches, not tags (release.yml covers tags)
+    branches: ['**', '!main']   # release.yml covers main and tags (both at once would cancel each other)
   pull_request:
   workflow_call:
 
