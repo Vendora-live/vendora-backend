@@ -1,124 +1,118 @@
 package com.vendora.payment;
 
-import com.stripe.Stripe;
-import com.stripe.exception.StripeException;
-import com.stripe.model.PaymentIntent;
-import com.stripe.model.checkout.Session;
 import com.vendora.payment.domain.Payment;
+import com.vendora.payment.domain.PaymentProvider;
 import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.payment.internal.CloseResult;
+import com.vendora.payment.internal.PaymentGateway;
+import com.vendora.payment.internal.PaymentGateways;
+import com.vendora.payment.internal.PaymentPage;
+import com.vendora.payment.internal.PaymentPageRepository;
 import com.vendora.payment.internal.PaymentRepository;
+import com.vendora.payment.internal.ProviderPayment;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 /**
- * Backup for lost Stripe webhooks. If the webhook fails (500, network, the CLI never retries),
- * Stripe has charged the card but our payment stays PENDING. This asks Stripe directly and
- * marks the order paid through the same path the webhook uses. Runs when the buyer taps
- * "Pay" again and every few minutes for recent PENDING payments.
+ * Backup for lost webhooks: the provider has charged the card but our payment stays PENDING. This asks the
+ * provider and marks the order paid through the same path the webhook uses. Runs when the buyer pays or
+ * cancels, and every few minutes for recent PENDING payments.
  */
 @Component
 @Slf4j
 public class PaymentReconciler {
 
+    /** iyzico may report a payment late, so a page is kept a little longer than it can be paid. */
+    private static final Duration KEEP_PAGE_FOR = Duration.ofHours(1);
+
     private final PaymentRepository paymentRepository;
+    private final PaymentPageRepository paymentPages;
     private final PaymentCompletion paymentCompletion;
+    private final PaymentGateways gateways;
     private final TransactionTemplate newTransaction;
 
-    @Value("${stripe.secret.key:}")
-    private String stripeSecretKey;
-
-    public PaymentReconciler(PaymentRepository paymentRepository, PaymentCompletion paymentCompletion,
-                             PlatformTransactionManager txManager) {
+    public PaymentReconciler(PaymentRepository paymentRepository, PaymentPageRepository paymentPages,
+                             PaymentCompletion paymentCompletion,
+                             PaymentGateways gateways, PlatformTransactionManager txManager) {
         this.paymentRepository = paymentRepository;
+        this.paymentPages = paymentPages;
         this.paymentCompletion = paymentCompletion;
+        this.gateways = gateways;
         this.newTransaction = new TransactionTemplate(txManager);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** True when Stripe says this PENDING payment was paid; the order is then marked PAID. */
-    public boolean reconcile(Payment payment) throws StripeException {
-        String key = payment.getTransactionKey();
-        if (payment.getStatus() != PaymentStatus.PENDING || key == null) return false;
-        if (stripeSecretKey != null && !stripeSecretKey.isEmpty()) Stripe.apiKey = stripeSecretKey;
-
-        if (key.startsWith("pi_")) {
-            PaymentIntent intent = PaymentIntent.retrieve(key);
-            if (!"succeeded".equals(intent.getStatus())) return false;
-            markPaid(payment.getOrder().getId(), intent.getId());
-            return true;
+    /** Asks the provider about this payment; a paid one also completes the order here. */
+    public ProviderPayment check(Payment payment) {
+        ProviderPayment found = gateways.get(payment.getProvider()).fetch(payment.getTransactionKey());
+        if (found.status() == ProviderPayment.Status.PAID) {
+            Long orderId = payment.getOrder().getId();
+            log.warn("[Payment] Order {} was paid at {} but not yet here (lost webhook?) - completing it", orderId, payment.getProvider());
+            markPaid(orderId, payment.getProvider(), found);
         }
-        if (key.startsWith("cs_")) {
-            Session session = Session.retrieve(key);
-            if (!"paid".equals(session.getPaymentStatus())) return false;
-            markPaid(payment.getOrder().getId(), session.getPaymentIntent());
-            return true;
-        }
-        return false;
+        return found;
     }
 
     /**
-     * Before an unpaid order is cancelled: true when nothing was charged and nothing can be
-     * charged any more (open intent cancelled, open checkout expired). False when Stripe has
-     * the money (the order is marked paid instead) or a payment is still in flight.
+     * For pages that cannot be closed: looks whether this one was paid, also when the order no longer waits for it
+     * (completePayment then sends the money back). Returns the order, empty when we never opened such a page.
      */
-    public boolean closeIfUnpaid(Payment payment) throws StripeException {
-        String key = payment.getTransactionKey();
-        if (key == null) return true;
-        if (stripeSecretKey != null && !stripeSecretKey.isEmpty()) Stripe.apiKey = stripeSecretKey;
+    public Optional<Long> checkPage(PaymentProvider provider, String providerRef) {
+        Optional<PaymentPage> page = paymentPages.findByProviderAndProviderRef(provider, providerRef);
+        page.ifPresent(this::check);
+        return page.map(PaymentPage::getOrderId);
+    }
 
-        if (key.startsWith("pi_")) {
-            PaymentIntent intent = PaymentIntent.retrieve(key);
-            switch (intent.getStatus()) {
-                case "succeeded" -> {
-                    markPaid(payment.getOrder().getId(), intent.getId());
-                    return false;
-                }
-                case "canceled" -> {
-                    return true;
-                }
-                case "processing", "requires_capture" -> {
-                    return false;
-                }
-                default -> {
-                    intent.cancel();
-                    return true;
-                }
-            }
+    private void check(PaymentPage page) {
+        ProviderPayment found = gateways.get(page.getProvider()).fetch(page.getProviderRef());
+        if (found.status() == ProviderPayment.Status.PAID) {
+            markPaid(page.getOrderId(), page.getProvider(), found);
         }
-        if (key.startsWith("cs_")) {
-            Session session = Session.retrieve(key);
-            if ("paid".equals(session.getPaymentStatus())) {
-                markPaid(payment.getOrder().getId(), session.getPaymentIntent());
-                return false;
-            }
-            if ("open".equals(session.getStatus())) {
-                session.expire();
-                return true;
-            }
-            return "expired".equals(session.getStatus());
+        if (found.status() == ProviderPayment.Status.PAID
+                || page.getPayableUntil().isBefore(LocalDateTime.now().minus(KEEP_PAGE_FOR))) {
+            paymentPages.forget(page.getId());
         }
-        return true;
     }
 
     /**
-     * Same effect as a successful webhook: payment SUCCESS, orders PAID, mails sent.
-     * Own transaction: callers throw PAYMENT_ALREADY_COMPLETED right after, which must not
-     * roll this back.
+     * True when nothing was charged and (unless the provider cannot close payments) nothing can be charged any
+     * more. False when the provider has the money, the order is then marked paid, or a payment is in flight.
      */
-    public void markPaid(Long orderId, String paymentIntentId) {
-        log.warn("[Payment] Order {} was paid at Stripe but still PENDING here (lost webhook?) - marking paid", orderId);
+    public boolean closeIfUnpaid(Payment payment) {
+        return closeIfUnpaid(payment, check(payment));
+    }
+
+    /** @param found what {@link #check} just returned for this payment */
+    public boolean closeIfUnpaid(Payment payment, ProviderPayment found) {
+        return switch (found.status()) {
+            case PAID, PROCESSING -> false;
+            case CLOSED -> true;
+            case OPEN -> {
+                PaymentGateway gateway = gateways.get(payment.getProvider());
+                if (gateway.close(payment.getTransactionKey()) == CloseResult.ALREADY_PAID) {
+                    check(payment); // paid while we were asking
+                    yield false;
+                }
+                yield true;
+            }
+        };
+    }
+
+    /** Own transaction: callers throw PAYMENT_ALREADY_COMPLETED right after, which must not roll this back. */
+    private void markPaid(Long orderId, PaymentProvider provider, ProviderPayment found) {
         newTransaction.executeWithoutResult(status ->
-                paymentCompletion.completePayment(orderId, new PaidInfo(null, paymentIntentId)));
+                paymentCompletion.completePayment(orderId, found.toPaidInfo(provider)));
     }
 
-    /** Every 5 minutes: PENDING payments touched between 24 h and 2 min ago. */
+    /** Every 5 minutes: PENDING payments touched between 24 h and 2 min ago, and all pages that may still be paid. */
     @Scheduled(fixedDelayString = "${app.payments.reconcile-delay-ms:300000}",
             initialDelayString = "${app.payments.reconcile-initial-delay-ms:60000}")
     public void sweep() {
@@ -126,9 +120,16 @@ public class PaymentReconciler {
         for (Payment payment : paymentRepository.findByStatusAndUpdatedAtBetween(
                 PaymentStatus.PENDING, now.minusHours(24), now.minusMinutes(2))) {
             try {
-                reconcile(payment);
+                check(payment);
             } catch (Exception e) {
                 log.warn("[Payment] Reconcile failed for payment {}: {}", payment.getId(), e.getMessage());
+            }
+        }
+        for (PaymentPage page : paymentPages.findAll()) {
+            try {
+                check(page);
+            } catch (Exception e) {
+                log.warn("[Payment] Reconcile failed for payment page {}: {}", page.getId(), e.getMessage());
             }
         }
     }

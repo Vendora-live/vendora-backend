@@ -3,11 +3,17 @@ package com.vendora.payment;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.vendora.payment.dto.DtoPayment;
 import com.vendora.payment.dto.DtoPaymentIntentResponse;
-import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.payment.domain.PaymentProvider;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 
+import java.util.List;
+import java.util.Map;
+
 public interface IPaymentService {
+
+    /** The providers a buyer can choose from. */
+    List<PaymentProvider> findMethods();
 
     DtoPayment createPayment(DtoPaymentRequest request, Long userId);
 
@@ -17,9 +23,10 @@ public interface IPaymentService {
 
     boolean hasSuccessfulPayment(Long orderId, Long userId);
 
-    DtoPayment updatePaymentStatus(Long orderId, PaymentStatus newStatus, String transactionKey, String paymentIntentId);
+    void handleWebhook(PaymentProvider provider, String body, Map<String, String> headers);
 
-    void handleStripeWebhook(String payload, String sigHeader);
+    /** The buyer came back from a payment page. Asks the provider what happened; returns the web address to show next. */
+    String finishPage(PaymentProvider provider, String providerRef);
 
     DtoPaymentIntentResponse createPaymentIntent(Long orderId, Long userId);
 

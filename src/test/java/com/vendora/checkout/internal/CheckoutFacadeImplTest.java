@@ -1,6 +1,6 @@
 package com.vendora.checkout.internal;
 
-import com.stripe.exception.ApiConnectionException;
+import com.vendora.payment.PaymentProviderException;
 import com.vendora.account.domain.User;
 import com.vendora.order.CancelReason;
 import com.vendora.order.IOrderService;
@@ -80,7 +80,7 @@ class CheckoutFacadeImplTest {
 
     @Test
     void completePayment_delegates_to_the_payment_completion() {
-        PaidInfo paid = new PaidInfo("cs_1", "pi_1");
+        PaidInfo paid = new PaidInfo(com.vendora.payment.domain.PaymentProvider.STRIPE, "cs_1", "pi_1", java.math.BigDecimal.TEN, "TRY");
 
         facade.completePayment(ORDER_ID, paid);
 
@@ -179,7 +179,7 @@ class CheckoutFacadeImplTest {
         Payment payment = pendingPayment();
         when(orderService.findEntityOrderById(ORDER_ID)).thenReturn(master);
         when(paymentRecords.findByOrderId(ORDER_ID)).thenReturn(Optional.of(payment));
-        when(paymentReconciler.closeIfUnpaid(payment)).thenThrow(new ApiConnectionException("stripe down"));
+        when(paymentReconciler.closeIfUnpaid(payment)).thenThrow(PaymentProviderException.unavailable(com.vendora.payment.domain.PaymentProvider.STRIPE, null));
 
         BaseException ex = assertThrows(BaseException.class, () -> facade.cancelByBuyer(ORDER_ID, USER_ID));
 
@@ -247,7 +247,7 @@ class CheckoutFacadeImplTest {
     void expireIfUnpaid_returns_false_when_stripe_cannot_be_reached() throws Exception {
         Payment payment = pendingPayment();
         when(paymentRecords.findByOrderId(ORDER_ID)).thenReturn(Optional.of(payment));
-        when(paymentReconciler.closeIfUnpaid(payment)).thenThrow(new ApiConnectionException("stripe down"));
+        when(paymentReconciler.closeIfUnpaid(payment)).thenThrow(PaymentProviderException.unavailable(com.vendora.payment.domain.PaymentProvider.STRIPE, null));
 
         assertFalse(facade.expireIfUnpaid(ORDER_ID));
 

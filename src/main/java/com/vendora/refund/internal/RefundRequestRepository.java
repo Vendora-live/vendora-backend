@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,6 +35,18 @@ public interface RefundRequestRepository extends JpaRepository<RefundRequest, Lo
 
     @Query("SELECT r.user.id FROM RefundRequest r WHERE r.id = :refundId")
     Optional<Long> findBuyerId(@Param("refundId") Long refundId);
+
+    @Query("SELECT r.subOrder.parentOrder.id FROM RefundRequest r WHERE r.id = :refundId")
+    Optional<Long> findMasterOrderId(@Param("refundId") Long refundId);
+
+    /** Money already returned or on its way; the refund being decided must not count itself. */
+    @Query("SELECT COALESCE(SUM(r.refundAmount), 0) FROM RefundRequest r WHERE r.subOrder.parentOrder.id = :masterOrderId "
+            + "AND r.id <> :refundId AND r.status IN ('REFUNDED', 'APPROVED')")
+    BigDecimal sumCommittedAmount(@Param("masterOrderId") Long masterOrderId, @Param("refundId") Long refundId);
+
+    @Query("SELECT r.id FROM RefundRequest r WHERE r.status = 'APPROVED' AND r.processingSince < :before "
+            + "AND (r.askedAgainAt IS NULL OR r.askedAgainAt < :before) ORDER BY r.id")
+    List<Long> findWaitingSince(@Param("before") LocalDateTime before);
 
     Page<RefundRequest> findAllByOrderByCreatedAtDesc(Pageable pageable);
 }

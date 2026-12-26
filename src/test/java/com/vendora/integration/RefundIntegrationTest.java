@@ -1,8 +1,17 @@
 package com.vendora.integration;
 
-import com.github.tomakehurst.wiremock.WireMockServer;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
-import com.stripe.Stripe;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
+import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.refund.domain.RefundRequest;
+import com.vendora.refund.internal.RefundExecution;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import com.vendora.refund.dto.DtoRefundRequest;
 import com.vendora.account.domain.Address;
 import com.vendora.account.domain.User;
@@ -14,8 +23,6 @@ import com.vendora.store.domain.Store;
 import com.vendora.account.domain.RoleType;
 import com.vendora.order.domain.OrderStatus;
 import com.vendora.refund.domain.RefundRequestStatus;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.*;
 
@@ -25,23 +32,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RefundIntegrationTest extends BaseIntegrationTest {
-
-    private static WireMockServer wireMockServer;
-
-    @BeforeAll
-    static void startWireMock() {
-        wireMockServer = new WireMockServer(WireMockConfiguration.options().dynamicPort());
-        wireMockServer.start();
-        Stripe.overrideApiBase("http://localhost:" + wireMockServer.port());
-    }
-
-    @AfterAll
-    static void stopWireMock() {
-        if (wireMockServer != null) {
-            wireMockServer.stop();
-        }
-        Stripe.overrideApiBase("https://api.stripe.com");
-    }
 
     // ── test scenario builder ─────────────────────────────────────────────────
 
@@ -125,19 +115,7 @@ class RefundIntegrationTest extends BaseIntegrationTest {
     void approve_refund_calls_stripe_and_status_becomes_refunded() {
         RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
 
-        wireMockServer.stubFor(post(urlEqualTo("/v1/refunds"))
-                .willReturn(aResponse()
-                        .withStatus(200)
-                        .withHeader("Content-Type", "application/json")
-                        .withBody("""
-                                {
-                                  "id": "re_test_001",
-                                  "object": "refund",
-                                  "amount": 10000,
-                                  "status": "succeeded",
-                                  "payment_intent": "%s"
-                                }
-                                """.formatted(s.payment().getPaymentIntentId()))));
+        stubRefund(s.payment(), okJson("{\"id\":\"re_test_001\",\"object\":\"refund\",\"status\":\"succeeded\"}"));
 
         // Create refund request via HTTP
         DtoRefundRequest req = new DtoRefundRequest();
@@ -158,7 +136,7 @@ class RefundIntegrationTest extends BaseIntegrationTest {
 
         assertEquals(HttpStatus.OK, approved.getStatusCode());
         assertEquals("REFUNDED", approved.getBody().path("payload").path("status").asText());
-        wireMockServer.verify(postRequestedFor(urlEqualTo("/v1/refunds")));
+        STRIPE.verify(1, refundCallsFor(s.payment()));
     }
 
     @Test
@@ -204,7 +182,7 @@ class RefundIntegrationTest extends BaseIntegrationTest {
                 com.fasterxml.jackson.databind.JsonNode.class);
         long refundId = created.getBody().path("payload").path("id").asLong();
 
-        int stripeCallsBefore = wireMockServer.countRequestsMatching(postRequestedFor(urlEqualTo("/v1/refunds")).build()).getCount();
+        int stripeCallsBefore = STRIPE.countRequestsMatching(postRequestedFor(urlEqualTo("/v1/refunds")).build()).getCount();
 
         ResponseEntity<String> approved = restTemplate.exchange(
                 "/api/refunds/" + refundId + "/approve?storeId=" + s.store().getId(),
@@ -212,7 +190,7 @@ class RefundIntegrationTest extends BaseIntegrationTest {
 
         assertNotEquals(HttpStatus.OK, approved.getStatusCode());
         assertEquals(stripeCallsBefore,
-                wireMockServer.countRequestsMatching(postRequestedFor(urlEqualTo("/v1/refunds")).build()).getCount());
+                STRIPE.countRequestsMatching(postRequestedFor(urlEqualTo("/v1/refunds")).build()).getCount());
         assertEquals(RefundRequestStatus.PENDING, refundRequestRepository.findById(refundId).orElseThrow().getStatus());
     }
 
@@ -238,5 +216,200 @@ class RefundIntegrationTest extends BaseIntegrationTest {
 
         assertNotEquals(HttpStatus.OK, rejected.getStatusCode());
         assertEquals(RefundRequestStatus.PENDING, refundRequestRepository.findById(refundId).orElseThrow().getStatus());
+    }
+
+    // ── safe refund: the money goes back once, whatever happens on the way ────
+
+    @Autowired
+    private RefundExecution refundExecution;
+
+    private static final ResponseDefinitionBuilder REFUNDED =
+            okJson("{\"id\":\"re_ok\",\"object\":\"refund\",\"status\":\"succeeded\"}");
+    private static final ResponseDefinitionBuilder REFUSED = jsonResponse(
+            "{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"insufficient_funds\",\"message\":\"no\"}}", 400);
+
+    private static void stubRefund(Payment payment, ResponseDefinitionBuilder answer) {
+        STRIPE.stubFor(post(urlEqualTo("/v1/refunds"))
+                .withRequestBody(containing(payment.getPaymentIntentId())).willReturn(answer));
+    }
+
+    private static RequestPatternBuilder refundCallsFor(Payment payment) {
+        return postRequestedFor(urlEqualTo("/v1/refunds")).withRequestBody(containing(payment.getPaymentIntentId()));
+    }
+
+    private static List<String> keysSentFor(Payment payment) {
+        return STRIPE.findAll(refundCallsFor(payment)).stream().map(r -> r.getHeader("Idempotency-Key")).toList();
+    }
+
+    private Long requestRefund(RefundScenario s, OrderItem item) {
+        DtoRefundRequest req = new DtoRefundRequest();
+        req.setOrderItemId(item.getId());
+        req.setReason("broken");
+        JsonNode body = restTemplate.exchange("/api/refunds", HttpMethod.POST,
+                new HttpEntity<>(req, bearerHeaders(tokenFor(s.buyer()))), JsonNode.class).getBody();
+        return body.path("payload").path("id").asLong();
+    }
+
+    private ResponseEntity<JsonNode> approve(RefundScenario s, Long refundId) {
+        return restTemplate.exchange("/api/refunds/" + refundId + "/approve?storeId=" + s.store().getId(),
+                HttpMethod.PATCH, new HttpEntity<>(bearerHeaders(tokenFor(s.seller()))), JsonNode.class);
+    }
+
+    private RefundRequest refund(Long id) {
+        return refundRequestRepository.findById(id).orElseThrow();
+    }
+
+    private void waitingSince(Long refundId, LocalDateTime since) {
+        RefundRequest refund = refund(refundId);
+        refund.setProcessingSince(since);
+        refundRequestRepository.save(refund);
+    }
+
+    private int stock(RefundScenario s) {
+        return productRepository.findById(s.product().getId()).orElseThrow().getStockQuantity();
+    }
+
+    @Test
+    void timeoutThenRetryRefundsOnce() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        stubRefund(s.payment(), aResponse().withFault(Fault.EMPTY_RESPONSE));
+
+        ResponseEntity<JsonNode> answer = approve(s, id);
+
+        assertEquals(HttpStatus.OK, answer.getStatusCode());
+        assertEquals("APPROVED", answer.getBody().path("payload").path("status").asText());
+        assertEquals(100, stock(s));
+        assertNotEquals(HttpStatus.OK, approve(s, id).getStatusCode()); // the seller cannot send it a second time
+
+        stubRefund(s.payment(), REFUNDED);
+        refundExecution.finishWaiting(); // too young: the first answer may still come
+        assertEquals(RefundRequestStatus.APPROVED, refund(id).getStatus());
+        waitingSince(id, LocalDateTime.now().minusMinutes(3));
+        refundExecution.finishWaiting();
+        refundExecution.finishWaiting();
+
+        assertEquals(RefundRequestStatus.REFUNDED, refund(id).getStatus());
+        assertEquals("re_ok", refund(id).getProviderRefundId());
+        assertEquals(102, stock(s));
+        assertEquals(PaymentStatus.REFUNDED, paymentRepository.findByOrderId(s.master().getId()).orElseThrow().getStatus());
+        assertEquals(Set.of("refund-" + id + "-1"), Set.copyOf(keysSentFor(s.payment())));
+    }
+
+    @Test
+    void aRefundWithoutAnAnswerIsNotSentAgainOnceTheKeyMayBeForgotten() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        RefundRequest refund = refund(id);
+        refund.setStatus(RefundRequestStatus.APPROVED);
+        refund.setProcessingSince(LocalDateTime.now().minusHours(24));
+        refundRequestRepository.save(refund);
+
+        refundExecution.finishWaiting();
+
+        assertEquals(List.of(), keysSentFor(s.payment()));
+        assertEquals(RefundRequestStatus.APPROVED, refund(id).getStatus());
+        assertNull(refund(id).getProcessingSince());
+    }
+
+    @Test
+    void doubleApproveRefundsOnce() throws Exception {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        stubRefund(s.payment(), okJson("{\"id\":\"re_ok\",\"object\":\"refund\",\"status\":\"succeeded\"}").withFixedDelay(300));
+
+        var first = CompletableFuture.supplyAsync(() -> approve(s, id));
+        var second = CompletableFuture.supplyAsync(() -> approve(s, id));
+        long ok = java.util.stream.Stream.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS))
+                .filter(r -> r.getStatusCode() == HttpStatus.OK).count();
+
+        assertEquals(1, ok);
+        assertEquals(1, keysSentFor(s.payment()).size());
+        assertEquals(102, stock(s));
+    }
+
+    @Test
+    void providerRejectionIsSavedAsFailed() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        stubRefund(s.payment(), REFUSED);
+
+        ResponseEntity<JsonNode> answer = approve(s, id);
+
+        assertEquals(HttpStatus.BAD_REQUEST, answer.getStatusCode());
+        assertEquals("REFUND_STRIPE_FAILED", answer.getBody().path("exception").path("errorKey").asText());
+        assertEquals(RefundRequestStatus.FAILED, refund(id).getStatus());
+        assertEquals(100, stock(s));
+        assertEquals(0L, requestRefund(s, s.item()), "a second request next to the failed one is refused");
+    }
+
+    @Test
+    void failedRefundCanBeApprovedAgain() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        stubRefund(s.payment(), REFUSED);
+        approve(s, id);
+        stubRefund(s.payment(), REFUNDED);
+
+        assertEquals("REFUNDED", approve(s, id).getBody().path("payload").path("status").asText());
+
+        assertEquals(List.of("refund-" + id + "-1", "refund-" + id + "-2"), keysSentFor(s.payment()).stream().sorted().toList());
+        assertEquals(OrderStatus.REFUNDED, orderRepository.findById(s.sub().getId()).orElseThrow().getStatus());
+    }
+
+    /** Items worth 150.00, only 100.00 paid (order from before the discount was spread over the items). */
+    @Test
+    void refundTotalNeverExceedsPaid() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        OrderItem cheap = createOrderItem(s.sub(), s.product(), 1);
+        Long big = requestRefund(s, s.item());
+        Long small = requestRefund(s, cheap);
+        RefundRequest inFlight = refund(small); // 50.00 already on its way
+        inFlight.setStatus(RefundRequestStatus.APPROVED);
+        inFlight.setProcessingSince(LocalDateTime.now());
+        refundRequestRepository.save(inFlight);
+        stubRefund(s.payment(), REFUNDED);
+
+        approve(s, big);
+
+        STRIPE.verify(1, refundCallsFor(s.payment()).withRequestBody(containing("amount=5000")));
+        assertEquals(0, new java.math.BigDecimal("50.00").compareTo(refund(big).getRefundAmount()));
+    }
+
+    /** Two backends run the job; iyzico would really pay the same refund twice. */
+    @Test
+    void aWaitingRefundIsAskedAgainByOneWorkerAtATime() throws Exception {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Long id = requestRefund(s, s.item());
+        stubRefund(s.payment(), aResponse().withFault(Fault.EMPTY_RESPONSE));
+        approve(s, id);
+        waitingSince(id, LocalDateTime.now().minusMinutes(3));
+        int before = keysSentFor(s.payment()).size();
+        stubRefund(s.payment(), okJson("{\"id\":\"re_ok\",\"object\":\"refund\",\"status\":\"succeeded\"}").withFixedDelay(800));
+
+        var first = CompletableFuture.runAsync(refundExecution::finishWaiting);
+        var second = CompletableFuture.runAsync(refundExecution::finishWaiting);
+        CompletableFuture.allOf(first, second).get(30, TimeUnit.SECONDS);
+
+        assertEquals(1, keysSentFor(s.payment()).size() - before);
+        assertEquals(RefundRequestStatus.REFUNDED, refund(id).getStatus());
+    }
+
+    @Test
+    void aFreeItemIsTakenBackWithoutAskingTheProvider() {
+        RefundScenario s = buildDeliveredScenario(LocalDateTime.now().minusDays(1));
+        Payment payment = paymentRepository.findByOrderId(s.master().getId()).orElseThrow();
+        payment.setAmount(java.math.BigDecimal.ZERO);
+        payment.setPaymentIntentId(null);
+        paymentRepository.save(payment);
+        Long id = requestRefund(s, s.item());
+        RefundRequest refund = refund(id);
+        refund.setRefundAmount(java.math.BigDecimal.ZERO);
+        refundRequestRepository.save(refund);
+
+        assertEquals("REFUNDED", approve(s, id).getBody().path("payload").path("status").asText());
+
+        assertEquals(102, stock(s));
+        assertEquals(List.of(), keysSentFor(s.payment()));
     }
 }

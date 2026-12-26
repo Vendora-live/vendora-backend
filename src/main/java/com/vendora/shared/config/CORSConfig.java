@@ -39,6 +39,11 @@ public class CORSConfig {
         configuration.setAllowedHeaders(List.of("*"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        // iyzico sends the buyer's browser back with a form POST from its own site; first match wins.
+        CorsConfiguration anySite = new CorsConfiguration();
+        anySite.setAllowedOrigins(List.of("*"));
+        anySite.setAllowedMethods(List.of("POST"));
+        source.registerCorsConfiguration("/api/payments/iyzico/callback", anySite);
         source.registerCorsConfiguration("/**", configuration);
         return source;
     }

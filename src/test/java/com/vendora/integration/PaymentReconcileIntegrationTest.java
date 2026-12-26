@@ -1,6 +1,5 @@
 package com.vendora.integration;
 
-import com.stripe.model.PaymentIntent;
 import com.vendora.account.domain.Address;
 import com.vendora.order.domain.Order;
 import com.vendora.payment.domain.Payment;
@@ -13,11 +12,9 @@ import com.vendora.shared.exception.MessageType;
 import com.vendora.checkout.CheckoutFacade;
 import com.vendora.payment.IPaymentService;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 /**
  * Lost webhook: Stripe charged the card, our payment is still PENDING. Tapping "Pay" again
@@ -37,17 +34,11 @@ class PaymentReconcileIntegrationTest extends BaseIntegrationTest {
         String intentId = "pi_lost_" + uid();
         createPendingPayment(order, intentId);
 
-        PaymentIntent charged = mock(PaymentIntent.class);
-        when(charged.getId()).thenReturn(intentId);
-        when(charged.getStatus()).thenReturn("succeeded");
+        stubIntent(intentId, "succeeded");
 
-        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
-            stripe.when(() -> PaymentIntent.retrieve(intentId)).thenReturn(charged);
-
-            BaseException ex = assertThrows(BaseException.class,
-                    () -> paymentService.createPaymentIntent(order.getId(), buyer.getId()));
-            assertTrue(ex.getMessage().startsWith(MessageType.PAYMENT_ALREADY_COMPLETED.getMessage()));
-        }
+        BaseException ex = assertThrows(BaseException.class,
+                () -> paymentService.createPaymentIntent(order.getId(), buyer.getId()));
+        assertTrue(ex.getMessage().startsWith(MessageType.PAYMENT_ALREADY_COMPLETED.getMessage()));
 
         Payment payment = paymentRepository.findByOrderId(order.getId()).orElseThrow();
         assertEquals(PaymentStatus.SUCCESS, payment.getStatus());
@@ -65,17 +56,11 @@ class PaymentReconcileIntegrationTest extends BaseIntegrationTest {
         String intentId = "pi_lost_" + uid();
         createPendingPayment(order, intentId);
 
-        PaymentIntent charged = mock(PaymentIntent.class);
-        when(charged.getId()).thenReturn(intentId);
-        when(charged.getStatus()).thenReturn("succeeded");
+        stubIntent(intentId, "succeeded");
 
-        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
-            stripe.when(() -> PaymentIntent.retrieve(intentId)).thenReturn(charged);
-
-            BaseException ex = assertThrows(BaseException.class,
-                    () -> checkoutFacade.cancelByBuyer(order.getId(), buyer.getId()));
-            assertTrue(ex.getMessage().startsWith(MessageType.ORDER_CANNOT_BE_CANCELLED.getMessage()));
-        }
+        BaseException ex = assertThrows(BaseException.class,
+                () -> checkoutFacade.cancelByBuyer(order.getId(), buyer.getId()));
+        assertTrue(ex.getMessage().startsWith(MessageType.ORDER_CANNOT_BE_CANCELLED.getMessage()));
 
         assertEquals(OrderStatus.PAID, orderRepository.findById(order.getId()).orElseThrow().getStatus());
         assertEquals(PaymentStatus.SUCCESS, paymentRepository.findByOrderId(order.getId()).orElseThrow().getStatus());

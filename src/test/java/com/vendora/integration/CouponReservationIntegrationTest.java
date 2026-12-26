@@ -10,7 +10,6 @@ import com.vendora.store.domain.Store;
 import com.vendora.coupon.domain.CouponType;
 import com.vendora.coupon.domain.CouponUsageStatus;
 import com.vendora.order.domain.OrderStatus;
-import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.account.domain.RoleType;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
@@ -20,10 +19,8 @@ import com.vendora.checkout.internal.UnpaidOrderExpiry;
 import com.vendora.cart.ICartService;
 import com.vendora.order.IOrderService;
 import com.vendora.checkout.CheckoutFacade;
-import com.vendora.payment.IPaymentService;
-import com.stripe.model.PaymentIntent;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import org.junit.jupiter.api.BeforeEach;
-import org.mockito.MockedStatic;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -31,7 +28,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 /**
  * A coupon is only "used" once the order is paid. Until then the order holds a reservation:
@@ -42,7 +38,6 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
     @Autowired ICartService cartService;
     @Autowired IOrderService orderService;
     @Autowired CheckoutFacade checkoutFacade;
-    @Autowired IPaymentService paymentService;
     @Autowired CouponRepository couponRepository;
     @Autowired CouponUsageRepository couponUsageRepository;
     @Autowired UnpaidOrderExpiry unpaidOrderExpiry;
@@ -103,7 +98,7 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         Long orderId = placeOrder(buyerWithCouponInCart());
         createPendingPayment(orderRepository.findById(orderId).orElseThrow(), "pi_" + uid());
 
-        paymentService.updatePaymentStatus(orderId, PaymentStatus.SUCCESS, null, "pi_paid");
+        checkoutFacade.completePayment(orderId, paid(orderId, null, "pi_paid"));
 
         assertEquals(CouponUsageStatus.USED,
                 couponUsageRepository.findByOrderId(orderId).orElseThrow().getStatus());
@@ -172,14 +167,11 @@ class CouponReservationIntegrationTest extends BaseIntegrationTest {
         String intentId = "pi_late_" + uid();
         createPendingPayment(order, intentId);
 
-        PaymentIntent charged = mock(PaymentIntent.class);
-        when(charged.getId()).thenReturn(intentId);
-        when(charged.getStatus()).thenReturn("succeeded");
-        try (MockedStatic<PaymentIntent> stripe = mockStatic(PaymentIntent.class)) {
-            stripe.when(() -> PaymentIntent.retrieve(intentId)).thenReturn(charged);
+        STRIPE.stubFor(WireMock.get("/v1/payment_intents/" + intentId).willReturn(WireMock.okJson("""
+                {"id":"%s","object":"payment_intent","status":"succeeded","amount_received":%d,"currency":"try"}"""
+                .formatted(intentId, order.getGrandTotal().movePointRight(2).longValueExact()))));
 
-            unpaidOrderExpiry.expireUnpaidOrders();
-        }
+        unpaidOrderExpiry.expireUnpaidOrders();
 
         assertEquals(OrderStatus.PAID, orderRepository.findById(orderId).orElseThrow().getStatus());
         assertEquals(CouponUsageStatus.USED,

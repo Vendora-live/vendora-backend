@@ -8,6 +8,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import org.hibernate.annotations.ColumnDefault;
+
 import java.math.BigDecimal;
 
 @Entity
@@ -45,4 +47,9 @@ public class Payment extends BaseEntity {
 
     @Column
     private String paymentIntentId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    @ColumnDefault("'STRIPE'")
+    private PaymentProvider provider = PaymentProvider.STRIPE;
 }

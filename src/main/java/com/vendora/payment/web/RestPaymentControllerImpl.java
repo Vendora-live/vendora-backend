@@ -1,19 +1,26 @@
 package com.vendora.payment.web;
 
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
+import java.net.URI;
+import java.util.List;
 import com.vendora.shared.web.RestBaseController;
 import com.vendora.payment.dto.DtoPaymentRequest;
 import com.vendora.payment.dto.DtoPayment;
 import com.vendora.payment.dto.DtoPaymentIntentResponse;
-import com.vendora.payment.domain.PaymentStatus;
+import com.vendora.payment.domain.PaymentProvider;
 import com.vendora.payment.IPaymentService;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
 import com.vendora.shared.utils.RootEntity;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.TreeMap;
 
 @RestController
 @RequestMapping("/api/payments")
@@ -21,6 +28,12 @@ import org.springframework.web.bind.annotation.*;
 public class RestPaymentControllerImpl extends RestBaseController implements IRestPaymentController {
 
     private final IPaymentService paymentService;
+
+    @GetMapping("/methods")
+    @Override
+    public RootEntity<List<PaymentProvider>> findMethods() {
+        return ok(paymentService.findMethods());
+    }
 
     @PostMapping("/create")
     @Override
@@ -46,23 +59,33 @@ public class RestPaymentControllerImpl extends RestBaseController implements IRe
         return ok(paymentService.hasSuccessfulPayment(orderId, getUserIdByToken(userDetails)));
     }
 
-    @PutMapping("/order/{orderId}/status")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Override
-    public RootEntity<DtoPayment> updatePaymentStatus(
-            @PathVariable Long orderId,
-            @RequestParam PaymentStatus newStatus,
-            @RequestParam(required = false) String transactionKey) {
-        return ok(paymentService.updatePaymentStatus(orderId, newStatus, transactionKey, null));
-    }
-
     @PostMapping("/webhook")
     @Override
     public RootEntity<Void> handleStripeWebhook(
             @RequestBody String payload,
-            @RequestHeader("Stripe-Signature") String sigHeader) {
-        paymentService.handleStripeWebhook(payload, sigHeader);
+            @RequestHeader HttpHeaders headers) {
+        return handleWebhook(PaymentProvider.STRIPE, payload, headers);
+    }
+
+    @PostMapping("/iyzico/webhook")
+    @Override
+    public RootEntity<Void> handleIyzicoWebhook(@RequestBody String payload, @RequestHeader HttpHeaders headers) {
+        return handleWebhook(PaymentProvider.IYZICO, payload, headers);
+    }
+
+    private RootEntity<Void> handleWebhook(PaymentProvider provider, String payload, HttpHeaders headers) {
+        Map<String, String> anyCase = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        anyCase.putAll(headers.toSingleValueMap());
+        paymentService.handleWebhook(provider, payload, anyCase);
         return ok();
+    }
+
+    /** iyzico sends the buyer's browser here with a form POST; 303 turns it into a normal page view. */
+    @PostMapping("/iyzico/callback")
+    @Override
+    public ResponseEntity<Void> returnFromIyzico(@RequestParam(defaultValue = "") String token) {
+        return ResponseEntity.status(HttpStatus.SEE_OTHER)
+                .location(URI.create(paymentService.finishPage(PaymentProvider.IYZICO, token))).build();
     }
 
     @PostMapping("/payment-intent")

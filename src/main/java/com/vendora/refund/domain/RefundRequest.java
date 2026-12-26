@@ -10,7 +10,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import org.hibernate.annotations.ColumnDefault;
+
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "refund_requests")
@@ -48,4 +51,20 @@ public class RefundRequest extends BaseEntity {
 
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal refundAmount;
+
+    @Column
+    private String providerRefundId;
+
+    /** Set while the provider's answer is awaited (status APPROVED). */
+    @Column
+    private LocalDateTime processingSince;
+
+    /** When the job last sent it again; null = only the first try so far. */
+    @Column
+    private LocalDateTime askedAgainAt;
+
+    /** Part of the idempotency key; grows only after the provider clearly refused. */
+    @Column(nullable = false)
+    @ColumnDefault("1")
+    private int attempt = 1;
 }

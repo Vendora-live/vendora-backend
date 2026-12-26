@@ -1,9 +1,5 @@
 package com.vendora.refund.internal;
 
-import com.stripe.Stripe;
-import com.stripe.exception.StripeException;
-import com.stripe.model.Refund;
-import com.stripe.param.RefundCreateParams;
 import com.vendora.refund.dto.DtoRefundRequest;
 import com.vendora.refund.dto.DtoRejectRefundRequest;
 import com.vendora.refund.dto.DtoRefundResponse;
@@ -13,7 +9,6 @@ import com.vendora.order.domain.OrderItem;
 import com.vendora.payment.domain.Payment;
 import com.vendora.refund.domain.RefundRequest;
 import com.vendora.order.domain.OrderStatus;
-import com.vendora.payment.domain.PaymentStatus;
 import com.vendora.refund.domain.RefundRequestStatus;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
@@ -21,20 +16,21 @@ import com.vendora.shared.exception.MessageType;
 import com.vendora.account.IUserService;
 import com.vendora.order.IOrderService;
 import com.vendora.payment.PaymentRecords;
-import com.vendora.catalog.IProductService;
+import com.vendora.payment.RefundOutcome;
 import com.vendora.store.IStoreService;
 import com.vendora.refund.IRefundService;
 import com.vendora.refund.RefundDecided;
 import com.vendora.shared.utils.PagerUtil;
 import com.vendora.shared.utils.RestPageableEntity;
 import com.vendora.shared.utils.RestPageableRequest;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
+import jakarta.persistence.EntityManager;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -42,7 +38,6 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
-@RequiredArgsConstructor
 public class RefundServiceImpl implements IRefundService {
 
     private final RefundRequestRepository refundRequestRepository;
@@ -51,11 +46,27 @@ public class RefundServiceImpl implements IRefundService {
     private final IUserService userService;
     private final IStoreService storeService;
     private final RefundRequestMapper refundRequestMapper;
-    private final IProductService productService;
+    private final RefundExecution refundExecution;
     private final ApplicationEventPublisher events;
+    private final EntityManager entityManager;
+    private final TransactionTemplate transaction;
 
-    @Value("${stripe.secret.key}")
-    private String stripeSecretKey;
+    public RefundServiceImpl(RefundRequestRepository refundRequestRepository, IOrderService orderService,
+                             PaymentRecords paymentRecords, IUserService userService, IStoreService storeService,
+                             RefundRequestMapper refundRequestMapper, RefundExecution refundExecution,
+                             ApplicationEventPublisher events, EntityManager entityManager,
+                             PlatformTransactionManager txManager) {
+        this.refundRequestRepository = refundRequestRepository;
+        this.orderService = orderService;
+        this.paymentRecords = paymentRecords;
+        this.userService = userService;
+        this.storeService = storeService;
+        this.refundRequestMapper = refundRequestMapper;
+        this.refundExecution = refundExecution;
+        this.events = events;
+        this.entityManager = entityManager;
+        this.transaction = new TransactionTemplate(txManager);
+    }
 
     private static final int REFUND_WINDOW_DAYS = 7;
 
@@ -78,9 +89,13 @@ public class RefundServiceImpl implements IRefundService {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_WINDOW_EXPIRED, subOrder.getId().toString()));
         }
 
+        // Two taps at once must not create two requests, each of which could be refunded.
+        orderService.lockMasterOrder(subOrder.getParentOrder().getId());
+        // FAILED counts too: the seller can approve it again.
         boolean activeRequestExists = refundRequestRepository.existsByOrderItemIdAndStatusIn(
                 orderItem.getId(),
-                List.of(RefundRequestStatus.PENDING, RefundRequestStatus.APPROVED, RefundRequestStatus.REFUNDED)
+                List.of(RefundRequestStatus.PENDING, RefundRequestStatus.APPROVED,
+                        RefundRequestStatus.FAILED, RefundRequestStatus.REFUNDED)
         );
         if (activeRequestExists) {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_ALREADY_EXISTS, orderItem.getId().toString()));
@@ -121,62 +136,54 @@ public class RefundServiceImpl implements IRefundService {
         return PagerUtil.toPageableResponse(page, page.getContent().stream().map(refundRequestMapper::toDto).toList());
     }
 
+    /** Three steps, see {@link RefundExecution}: approve (saved), send the money, record the answer. */
     @Override
-    @Transactional
     public DtoRefundResponse approveRefund(Long refundId, Long storeId, Long userId) {
-        RefundRequest refundRequest = getVerifiedRefundRequest(refundId, storeId, userId);
+        RefundExecution.Instruction instruction = transaction.execute(status -> approve(refundId, storeId, userId));
 
-        Order masterOrder = refundRequest.getSubOrder().getParentOrder();
-
-        Payment payment = paymentRecords.findByOrderId(masterOrder.getId())
-                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND, masterOrder.getId().toString())));
-
-        if (payment.getPaymentIntentId() == null) {
+        RefundOutcome outcome = refundExecution.execute(instruction);
+        if (outcome.result() == RefundOutcome.Result.REJECTED) {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, refundId.toString()));
         }
+        return transaction.execute(status -> refundRequestMapper.toDto(refundRequestRepository.findById(refundId).orElseThrow()));
+    }
 
-        // Orders from before the discount was spread over items carry item discounts of 0:
-        // never send more than what is left of the payment.
-        BigDecimal remaining = payment.getAmount()
-                .subtract(refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId()));
-        if (remaining.signum() <= 0) {
-            throw new BaseException(new ErrorMessage(MessageType.REFUND_EXCEEDS_PAYMENT, refundId.toString()));
+    private RefundExecution.Instruction approve(Long refundId, Long storeId, Long userId) {
+        RefundRequest refundRequest = lockVerifiedRefundRequest(refundId, storeId, userId,
+                RefundRequestStatus.PENDING, RefundRequestStatus.FAILED);
+        Long masterOrderId = refundRequest.getSubOrder().getParentOrder().getId();
+
+        Payment payment = paymentRecords.findCurrent(masterOrderId)
+                .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.NO_PAYMENT_FOUND, masterOrderId.toString())));
+
+        if (refundRequest.getRefundAmount().signum() > 0) { // a coupon can make an item free
+            if (payment.getPaymentIntentId() == null) {
+                throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, refundId.toString()));
+            }
+
+            // Orders from before the discount was spread over items carry item discounts of 0:
+            // never send more than what is left of the payment.
+            BigDecimal remaining = payment.getAmount()
+                    .subtract(refundRequestRepository.sumCommittedAmount(masterOrderId, refundId));
+            if (remaining.signum() <= 0) {
+                throw new BaseException(new ErrorMessage(MessageType.REFUND_EXCEEDS_PAYMENT, refundId.toString()));
+            }
+            refundRequest.setRefundAmount(refundRequest.getRefundAmount().min(remaining));
         }
-        refundRequest.setRefundAmount(refundRequest.getRefundAmount().min(remaining));
 
-        try {
-            Stripe.apiKey = stripeSecretKey;
-            RefundCreateParams params = RefundCreateParams.builder()
-                    .setPaymentIntent(payment.getPaymentIntentId())
-                    .setAmount(refundRequest.getRefundAmount().multiply(BigDecimal.valueOf(100)).longValue())
-                    .build();
-            Refund.create(params);
-        } catch (StripeException e) {
-            refundRequest.setStatus(RefundRequestStatus.FAILED);
-            refundRequestRepository.save(refundRequest);
-            throw new BaseException(new ErrorMessage(MessageType.REFUND_STRIPE_FAILED, e.getMessage()));
+        if (refundRequest.getStatus() == RefundRequestStatus.FAILED) {
+            refundRequest.setAttempt(refundRequest.getAttempt() + 1); // clearly refused before: a new try needs a new key
         }
-
-        refundRequest.setStatus(RefundRequestStatus.REFUNDED);
+        refundRequest.setStatus(RefundRequestStatus.APPROVED);
+        refundRequest.setProcessingSince(LocalDateTime.now());
         refundRequestRepository.save(refundRequest);
-
-        productService.increaseStock(
-                refundRequest.getOrderItem().getProduct().getId(),
-                refundRequest.getOrderItem().getQuantity()
-        );
-
-        updateSubOrderRefundStatus(refundRequest.getSubOrder());
-        updatePaymentRefundStatus(payment, masterOrder);
-
-        events.publishEvent(RefundDecided.of(refundRequest.getId(), refundRequest.getStatus()));
-
-        return refundRequestMapper.toDto(refundRequest);
+        return RefundExecution.Instruction.of(refundRequest, payment);
     }
 
     @Override
     @Transactional
     public DtoRefundResponse rejectRefund(Long refundId, DtoRejectRefundRequest request, Long storeId, Long userId) {
-        RefundRequest refundRequest = getVerifiedRefundRequest(refundId, storeId, userId);
+        RefundRequest refundRequest = lockVerifiedRefundRequest(refundId, storeId, userId, RefundRequestStatus.PENDING);
 
         refundRequest.setStatus(RefundRequestStatus.REJECTED);
         refundRequest.setRejectionReason(request.getRejectionReason());
@@ -203,44 +210,29 @@ public class RefundServiceImpl implements IRefundService {
         return refundRequestRepository.findBuyerId(refundId);
     }
 
-    private RefundRequest getVerifiedRefundRequest(Long refundId, Long storeId, Long userId) {
+    /** Locks the master order, so approve and reject of the same request never overlap. Call inside a transaction. */
+    private RefundRequest lockVerifiedRefundRequest(Long refundId, Long storeId, Long userId,
+                                                    RefundRequestStatus... allowed) {
         userService.getUser(userId);
 
         if (!storeService.isOwner(storeId, userId)) {
             throw new BaseException(new ErrorMessage(MessageType.STORE_OWNER_MISMATCH, storeId.toString()));
         }
 
-        RefundRequest refundRequest = refundRequestRepository.findById(refundId)
+        Long masterOrderId = refundRequestRepository.findMasterOrderId(refundId)
                 .orElseThrow(() -> new BaseException(new ErrorMessage(MessageType.REFUND_REQUEST_NOT_FOUND, refundId.toString())));
+        orderService.lockMasterOrder(masterOrderId);
+        RefundRequest refundRequest = refundRequestRepository.findById(refundId).orElseThrow();
+        entityManager.refresh(refundRequest);
 
         if (!refundRequest.getSubOrder().getStore().getId().equals(storeId)) {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_STORE_MISMATCH, refundId.toString()));
         }
 
-        if (refundRequest.getStatus() != RefundRequestStatus.PENDING) {
+        if (!List.of(allowed).contains(refundRequest.getStatus())) {
             throw new BaseException(new ErrorMessage(MessageType.REFUND_NOT_PENDING, refundId.toString()));
         }
 
         return refundRequest;
-    }
-
-    private void updateSubOrderRefundStatus(Order subOrder) {
-        long totalItems = subOrder.getOrderItems().size();
-        long refundedItems = refundRequestRepository.countRefundedBySubOrderId(subOrder.getId());
-
-        if (refundedItems == 0) return;
-
-        subOrder.markRefunded(refundedItems >= totalItems); // the master follows
-    }
-
-    private void updatePaymentRefundStatus(Payment payment, Order masterOrder) {
-        BigDecimal totalRefunded = refundRequestRepository.sumRefundedAmountByMasterOrderId(masterOrder.getId());
-
-        if (totalRefunded.compareTo(payment.getAmount()) >= 0) {
-            payment.setStatus(PaymentStatus.REFUNDED);
-        } else {
-            payment.setStatus(PaymentStatus.PARTIALLY_REFUNDED);
-        }
-        paymentRecords.save(payment);
     }
 }

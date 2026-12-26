@@ -15,7 +15,6 @@ import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderStatus;
 import com.vendora.order.dto.DtoOrderRequest;
 import com.vendora.order.IOrderService;
-import com.vendora.payment.PaidInfo;
 import com.vendora.payment.PaymentRecords;
 import com.vendora.payment.domain.Payment;
 import com.vendora.payment.domain.PaymentStatus;
@@ -186,7 +185,7 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
             List<Throwable> outcomes = runTogether(List.of(
                     () -> {
                         Thread.sleep(headStartForExpiry);
-                        checkoutFacade.completePayment(orderId, new PaidInfo(null, "pi_" + uid()));
+                        checkoutFacade.completePayment(orderId, paid(orderId, null, "pi_" + uid()));
                         return null;
                     },
                     () -> checkoutFacade.expireIfUnpaid(orderId)));
@@ -245,7 +244,7 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
             assertEquals(OrderStatus.PENDING, cached.getStatus());
             try {
                 CompletableFuture.runAsync(() ->
-                        checkoutFacade.completePayment(orderId, new PaidInfo("cs_" + uid(), "pi_" + uid())))
+                        checkoutFacade.completePayment(orderId, paid(orderId, "cs_" + uid(), "pi_" + uid())))
                         .get(60, TimeUnit.SECONDS);
             } catch (Exception e) {
                 throw new IllegalStateException(e);
@@ -300,7 +299,7 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
                     paymentRecords.markFailed(orderId);
                 },
                 () -> {
-                    checkoutFacade.completePayment(orderId, new PaidInfo("cs_x", "pi_x"));
+                    checkoutFacade.completePayment(orderId, paid(orderId, "cs_x", "pi_x"));
                     return null;
                 })[0];
 
@@ -321,7 +320,7 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
         boolean[] expired = new boolean[1];
 
         long waitedMs = holdLockThenRunOther(orderId,
-                () -> checkoutFacade.completePayment(orderId, new PaidInfo("cs_x", "pi_x")),
+                () -> checkoutFacade.completePayment(orderId, paid(orderId, "cs_x", "pi_x")),
                 () -> {
                     expired[0] = checkoutFacade.expireIfUnpaid(orderId);
                     return null;
@@ -346,8 +345,8 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
             Long second = pendingOrderWithPayment(buyerWithCart(coupon));
 
             List<Throwable> outcomes = runTogether(List.of(
-                    () -> { checkoutFacade.completePayment(first, new PaidInfo("cs_a", "pi_a")); return null; },
-                    () -> { checkoutFacade.completePayment(second, new PaidInfo("cs_b", "pi_b")); return null; }));
+                    () -> { checkoutFacade.completePayment(first, paid(first, "cs_a", "pi_a")); return null; },
+                    () -> { checkoutFacade.completePayment(second, paid(second, "cs_b", "pi_b")); return null; }));
 
             assertEquals(List.of(), outcomes.stream().filter(t -> t != null).toList(), "round " + round);
             assertEquals(2, usageCount(coupon), "round " + round);
@@ -362,8 +361,8 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
         User buyer = buyerWithCart(coupon);
         Long orderId = pendingOrderWithPayment(buyer);
 
-        checkoutFacade.completePayment(orderId, new PaidInfo("cs_1", "pi_1"));
-        checkoutFacade.completePayment(orderId, new PaidInfo("cs_1", "pi_1"));
+        checkoutFacade.completePayment(orderId, paid(orderId, "cs_1", "pi_1"));
+        checkoutFacade.completePayment(orderId, paid(orderId, "cs_1", "pi_1"));
 
         assertCouponConfirmedAndMailedOnce(coupon, buyer, orderId);
     }
@@ -375,8 +374,8 @@ class CheckoutConcurrencyIntegrationTest extends BaseIntegrationTest {
         Long orderId = pendingOrderWithPayment(buyer);
 
         List<Throwable> outcomes = runTogether(List.of(
-                () -> { checkoutFacade.completePayment(orderId, new PaidInfo("cs_1", "pi_1")); return null; },
-                () -> { checkoutFacade.completePayment(orderId, new PaidInfo("cs_1", "pi_1")); return null; }));
+                () -> { checkoutFacade.completePayment(orderId, paid(orderId, "cs_1", "pi_1")); return null; },
+                () -> { checkoutFacade.completePayment(orderId, paid(orderId, "cs_1", "pi_1")); return null; }));
 
         assertEquals(List.of(), outcomes.stream().filter(t -> t != null).toList());
         assertCouponConfirmedAndMailedOnce(coupon, buyer, orderId);

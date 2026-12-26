@@ -1,5 +1,6 @@
 package com.vendora.integration;
 
+import org.springframework.http.HttpStatusCode;
 import com.vendora.account.domain.Address;
 import com.vendora.order.domain.Order;
 import com.vendora.payment.domain.Payment;
@@ -15,6 +16,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.Formatter;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
@@ -46,7 +48,8 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
                       "id": "%s",
                       "object": "checkout.session",
                       "payment_intent": "%s",
-                      "metadata": { "orderId": "%d" }
+                      "payment_status": "paid", "amount_total": 10000, "currency": "try",
+                      "metadata": { "orderId": "%d", "site": "http://localhost:4200" }
                     }
                   }
                 }
@@ -64,7 +67,8 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
                       "id": "%s",
                       "object": "checkout.session",
                       "payment_intent": null,
-                      "metadata": { "orderId": "%d" }
+                      "payment_status": "paid", "amount_total": 10000, "currency": "try",
+                      "metadata": { "orderId": "%d", "site": "http://localhost:4200" }
                     }
                   }
                 }
@@ -134,7 +138,7 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void webhook_with_invalid_signature_returns_500() throws Exception {
+    void badSignatureReturns400() throws Exception {
         WebhookScenario s = createPendingOrderWithPayment();
         String payload = checkoutCompletedPayload(s.order().getId(), "cs_fake", "pi_fake");
 
@@ -146,6 +150,107 @@ class PaymentWebhookIntegrationTest extends BaseIntegrationTest {
                 "/api/payments/webhook", HttpMethod.POST,
                 new HttpEntity<>(payload, headers), String.class);
 
-        assertNotEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals(PaymentStatus.PENDING, paymentRepository.findByOrderId(s.order().getId()).orElseThrow().getStatus());
+    }
+
+    private HttpStatusCode send(String payload) throws Exception {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Stripe-Signature", buildSignatureHeader(payload, webhookSecret, System.currentTimeMillis() / 1000));
+        return restTemplate.exchange("/api/payments/webhook", HttpMethod.POST,
+                new HttpEntity<>(payload, headers), String.class).getStatusCode();
+    }
+
+    private void assertRefundedOnce(String chargeRef) throws Exception {
+        var calls = postRequestedFor(urlEqualTo("/v1/refunds")).withRequestBody(containing(chargeRef));
+        for (int i = 0; i < 50 && STRIPE.findAll(calls).isEmpty(); i++) {
+            Thread.sleep(100); // the refund runs after commit on another thread
+        }
+        STRIPE.verify(1, calls.withHeader("Idempotency-Key", equalTo("unexpected-" + chargeRef))
+                .withRequestBody(containing("amount=10000")));
+    }
+
+    private static void stubRefund(String chargeRef) {
+        STRIPE.stubFor(post(urlEqualTo("/v1/refunds")).withRequestBody(containing(chargeRef))
+                .willReturn(okJson("{\"id\":\"re_1\",\"object\":\"refund\",\"status\":\"succeeded\"}")));
+    }
+
+    @Test
+    void secondWebhookForPaidOrderReturns200() throws Exception {
+        WebhookScenario s = createPendingOrderWithPayment();
+        String charge = "pi_" + uid();
+        String payload = checkoutCompletedPayload(s.order().getId(), s.payment().getTransactionKey(), charge);
+
+        assertEquals(HttpStatus.OK, send(payload));
+        assertEquals(HttpStatus.OK, send(payload));
+
+        Thread.sleep(300);
+        STRIPE.verify(0, postRequestedFor(urlEqualTo("/v1/refunds")).withRequestBody(containing(charge)));
+        assertEquals(OrderStatus.PAID, orderRepository.findById(s.order().getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void oldSessionExpiryDoesNotFailNewPayment() throws Exception {
+        WebhookScenario s = createPendingOrderWithPayment();
+
+        assertEquals(HttpStatus.OK, send(checkoutExpiredPayload(s.order().getId(), "cs_older")));
+
+        assertEquals(PaymentStatus.PENDING, paymentRepository.findByOrderId(s.order().getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void paymentForCancelledOrderIsRefunded() throws Exception {
+        WebhookScenario s = createPendingOrderWithPayment();
+        Order order = orderRepository.findById(s.order().getId()).orElseThrow();
+        com.vendora.order.domain.OrderTestStates.withStatus(order, OrderStatus.CANCELLED);
+        orderRepository.save(order);
+        String charge = "pi_" + uid();
+        stubRefund(charge);
+
+        assertEquals(HttpStatus.OK, send(checkoutCompletedPayload(order.getId(), s.payment().getTransactionKey(), charge)));
+
+        assertRefundedOnce(charge);
+        assertEquals(OrderStatus.CANCELLED, orderRepository.findById(order.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void secondPaidSessionIsRefundedAndTheFirstStays() throws Exception {
+        WebhookScenario s = createPendingOrderWithPayment();
+        String first = "pi_" + uid();
+        String second = "pi_" + uid();
+        stubRefund(second);
+        send(checkoutCompletedPayload(s.order().getId(), s.payment().getTransactionKey(), first));
+
+        assertEquals(HttpStatus.OK, send(checkoutCompletedPayload(s.order().getId(), "cs_other", second)));
+
+        assertRefundedOnce(second);
+        Payment payment = paymentRepository.findByOrderId(s.order().getId()).orElseThrow();
+        assertEquals(first, payment.getPaymentIntentId());
+        assertEquals(PaymentStatus.SUCCESS, payment.getStatus());
+    }
+
+    @Test
+    void wrongAmountIsNotAccepted() throws Exception {
+        WebhookScenario s = createPendingOrderWithPayment();
+        String payload = checkoutCompletedPayload(s.order().getId(), s.payment().getTransactionKey(), "pi_" + uid())
+                .replace("10000", "100");
+
+        assertEquals(HttpStatus.OK, send(payload));
+
+        assertEquals(PaymentStatus.PENDING, paymentRepository.findByOrderId(s.order().getId()).orElseThrow().getStatus());
+        assertEquals(OrderStatus.PENDING, orderRepository.findById(s.order().getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void adminCanNoLongerSetAPaymentToPaidByHand() {
+        WebhookScenario s = createPendingOrderWithPayment();
+        User admin = createActiveUser(uid() + "@admin.com", "pass", com.vendora.account.domain.RoleType.ADMIN);
+
+        var answer = restTemplate.exchange("/api/payments/order/" + s.order().getId() + "/status?newStatus=SUCCESS",
+                HttpMethod.PUT, new HttpEntity<>(bearerHeaders(tokenFor(admin))), String.class);
+
+        assertFalse(answer.getStatusCode().is2xxSuccessful());
+        assertEquals(PaymentStatus.PENDING, paymentRepository.findByOrderId(s.order().getId()).orElseThrow().getStatus());
     }
 }
