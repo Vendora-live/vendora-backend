@@ -75,7 +75,11 @@ Request (PENDING) within 7 days of `deliveredAt` → seller approves → APPROVE
 - Listeners are `@Async @TransactionalEventListener(id = ...)`, not `@ApplicationModuleListener` (it would hold a DB connection while sending). The `id` is stored in `event_publication`: never rename one; the same goes for event classes.
 - `EventRetryJob`: every minute retries events 2 min–24 h old, then one ERROR log; completed rows go after 7 days. The mail key `<eventId>:<type>:<recipient id>` is Resend's `Idempotency-Key` (remembered 24 h), so retries send one mail. SMTP (`dev`) has no such protection.
 - Never log mail addresses or content; provider error bodies can repeat the address.
-- SSE via `SseEmitterService` (in-memory, one emitter per user, single instance only), fed by `LiveUpdateListener`. No push yet.
+- The bell: `NotificationListener` (who gets what) -> `NotificationSender` (stores once per `event_key`, then shows it live). No text is stored, clients render the type in their own language. A new type = `NotificationType` value + migration for `notifications_type_check` + a row in the web and mobile type tables.
+- Live (SSE, `GET /api/notifications/stream`): `LiveUpdates` publishes to the Redis channel `live-updates`, every instance passes it to its own connections (`SseEmitterService`, max 10 per user, 30 min, ping every 25 s). Never repeated: clients read the API again after reconnecting. Without Redis only the same instance's users are reached. No push yet.
+- Open SSE connections must be closed on shutdown (`SseEmitterService.closeAll`), else every restart waits 30 s. Their end is an ASYNC dispatch without a user, permitted in `SecurityConfig`.
+- `ProductPriceDropped` is published for a drop of 5 % or more of a product in stock; a buyer hears about the same favourite at most once in 7 days.
+- Events published from an `@Async` listener need their own transaction, or the outbox silently ignores them (`UnexpectedPaymentRefunder`).
 
 ## Environment variables
 `DB_URL, DB_USERNAME, DB_PASS, JWT_SECRET, MAIL_*, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET_KEY, IYZICO_API_KEY, IYZICO_SECRET_KEY (empty = iyzico is not offered), GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET, AI_AGENT_URL, APP_CORS_ALLOWED_ORIGINS, APP_FRONTEND_URL, APP_BACKEND_URL, COOKIE_DOMAIN, REDIS_HOST, REDIS_PORT, REDIS_PASSWORD`, optional `MAIL_TRANSPORT` (`direct` | `sns`), `EVENTS_SNS_TOPIC_ARN` (with `sns`), `STORAGE_TYPE` (`local` | `s3`), with `s3` also `STORAGE_S3_BUCKET`, `STORAGE_PUBLIC_BASE_URL`, `AWS_REGION`

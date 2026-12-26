@@ -22,4 +22,7 @@ public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 
     @Query("SELECT w.product.id FROM Wishlist w WHERE w.user.id = :userId")
     List<Long> findProductIdsByUserId(@Param("userId") Long userId);
+
+    @Query("SELECT w.user.id FROM Wishlist w WHERE w.product.id = :productId")
+    List<Long> findUserIdsByProductId(@Param("productId") Long productId);
 }

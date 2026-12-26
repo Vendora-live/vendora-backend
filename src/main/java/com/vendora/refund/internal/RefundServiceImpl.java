@@ -210,6 +210,11 @@ public class RefundServiceImpl implements IRefundService {
         return refundRequestRepository.findBuyerId(refundId);
     }
 
+    @Override
+    public Optional<Long> findMasterOrderId(Long refundId) {
+        return refundRequestRepository.findMasterOrderId(refundId);
+    }
+
     /** Locks the master order, so approve and reject of the same request never overlap. Call inside a transaction. */
     private RefundRequest lockVerifiedRefundRequest(Long refundId, Long storeId, Long userId,
                                                     RefundRequestStatus... allowed) {

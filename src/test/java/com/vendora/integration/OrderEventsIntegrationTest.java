@@ -55,6 +55,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -355,7 +356,8 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
         await("delivered mail", () -> delivered.size() == 2);
         assertEquals("Siparişiniz Teslim Edildi #" + master.getId() + " - Vendora", delivered.get(1).subject());
 
-        verify(sse, timeout(5000).times(2)).sendToUser(eq(buyer.getId()), eq("ORDER_STATUS_UPDATED"), any());
+        verify(sse, timeout(5000)).sendToUser(eq(buyer.getId()), eq("notification"), contains("ORDER_SHIPPED"));
+        verify(sse, timeout(5000)).sendToUser(eq(buyer.getId()), eq("notification"), contains("ORDER_DELIVERED"));
     }
 
     @Test
@@ -364,7 +366,7 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
 
         pay();
 
-        verify(sse, timeout(5000)).sendToUser(eq(seller.getId()), eq("NEW_ORDER"), any());
+        verify(sse, timeout(5000)).sendToUser(eq(seller.getId()), eq("notification"), contains("NEW_ORDER"));
     }
 
     @Test
@@ -383,7 +385,7 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
         call(HttpMethod.PATCH, "/api/refunds/" + request.getId() + "/reject?storeId=" + sub.getStore().getId(), seller,
                 "{\"rejectionReason\":\"no\"}");
 
-        verify(sse, timeout(5000)).sendToUser(eq(buyer.getId()), eq("REFUND_REJECTED"), any());
+        verify(sse, timeout(5000)).sendToUser(eq(buyer.getId()), eq("notification"), contains("REFUND_REJECTED"));
     }
 
     @Test

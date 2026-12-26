@@ -27,4 +27,7 @@ public interface IRefundService {
 
     /** Empty when the request no longer exists. */
     Optional<Long> findBuyerId(Long refundId);
+
+    /** Empty when the request no longer exists. */
+    Optional<Long> findMasterOrderId(Long refundId);
 }

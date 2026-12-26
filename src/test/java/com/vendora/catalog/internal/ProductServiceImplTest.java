@@ -4,6 +4,7 @@ import com.vendora.catalog.dto.DtoProductRequest;
 import com.vendora.catalog.domain.Product;
 import com.vendora.store.domain.Store;
 import com.vendora.account.domain.User;
+import com.vendora.catalog.ProductPriceDropped;
 import com.vendora.catalog.ProductRatingLookup;
 import com.vendora.store.IStoreService;
 import org.junit.jupiter.api.Test;
@@ -11,12 +12,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -29,6 +33,8 @@ class ProductServiceImplTest {
     @Mock IFileStorageService fileStorageService;
     @Mock ProductMapper productMapper;
     @Mock ProductRatingLookup ratingLookup;
+
+    @Mock ApplicationEventPublisher events;
 
     @InjectMocks ProductServiceImpl productService;
 
@@ -55,6 +61,32 @@ class ProductServiceImplTest {
         input.setUnitPrice(new BigDecimal("12.00"));
         input.setStockQuantity(stock);
         return input;
+    }
+
+    private void expectAnnounced(String oldPrice, String newPrice, int stock, boolean announced) {
+        Product product = ownedProduct(stock);
+        product.setUnitPrice(new BigDecimal(oldPrice));
+        DtoProductRequest input = request(null);
+        input.setUnitPrice(new BigDecimal(newPrice));
+
+        productService.updateProductById(1L, input, 7L);
+
+        verify(events, times(announced ? 1 : 0)).publishEvent(any(ProductPriceDropped.class));
+    }
+
+    @Test
+    void exactlyFivePercentIsAPriceDrop() {
+        expectAnnounced("100.00", "95.00", 1, true);
+    }
+
+    @Test
+    void aCentLessThanFivePercentIsNot() {
+        expectAnnounced("100.00", "95.01", 1, false);
+    }
+
+    @Test
+    void aSoldOutProductIsNotAnnounced() {
+        expectAnnounced("100.00", "50.00", 0, false);
     }
 
     @Test
