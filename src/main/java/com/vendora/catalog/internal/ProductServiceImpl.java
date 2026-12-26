@@ -14,6 +14,7 @@ import com.vendora.store.domain.Store;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.ErrorMessage;
 import com.vendora.shared.exception.MessageType;
+import com.vendora.catalog.ProductPriceDropped;
 import com.vendora.catalog.ProductRatingLookup;
 import com.vendora.store.IStoreService;
 import com.vendora.catalog.IProductService;
@@ -23,6 +24,7 @@ import com.vendora.shared.utils.RestPageableRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -47,6 +49,10 @@ public class ProductServiceImpl implements IProductService {
     private final IFileStorageService fileStorageService;
     private final ProductMapper productMapper;
     private final ProductRatingLookup ratingLookup;
+    private final ApplicationEventPublisher events;
+
+    /** A drop below 5 % is not worth telling anyone. */
+    private static final BigDecimal NOTICEABLE_DROP = new BigDecimal("0.95");
 
     @Override
     @Transactional
@@ -252,6 +258,7 @@ public class ProductServiceImpl implements IProductService {
 
         product.setName(input.getName());
         product.setDescription(input.getDescription());
+        BigDecimal oldPrice = product.getUnitPrice();
         product.setUnitPrice(input.getUnitPrice());
         // null = leave stock alone, so an open form can't overwrite sales made meanwhile
         if (input.getStockQuantity() != null) {
@@ -265,7 +272,17 @@ public class ProductServiceImpl implements IProductService {
             product.setCategory(category);
         }
 
+        announcePriceDrop(product, oldPrice);
         return productMapper.toDto(productRepository.save(product));
+    }
+
+    private void announcePriceDrop(Product product, BigDecimal oldPrice) {
+        BigDecimal newPrice = product.getUnitPrice();
+        boolean inStock = product.getStockQuantity() != null && product.getStockQuantity() > 0;
+        if (inStock && oldPrice != null && newPrice.compareTo(oldPrice.multiply(NOTICEABLE_DROP)) <= 0) {
+            events.publishEvent(ProductPriceDropped.of(product.getId(), product.getName(), product.primaryImageUrl(),
+                    oldPrice, newPrice));
+        }
     }
 
     @Override

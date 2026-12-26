@@ -5,17 +5,25 @@ import com.vendora.mail.MailLayout;
 import java.math.BigDecimal;
 import java.util.List;
 
+import static com.vendora.mail.MailLayout.TABLE;
+
 class OrderConfirmationMail extends MailTemplate {
 
-    private final String orderNumber;
-    private final BigDecimal total;
-    private final List<OrderMailItem> items;
+    /** Discount and shipping are shown only when there are any. */
+    record Totals(BigDecimal discount, BigDecimal shipping, BigDecimal total) {
+    }
 
-    OrderConfirmationMail(MailLayout layout, String orderNumber, BigDecimal total, List<OrderMailItem> items) {
+    private final String orderNumber;
+    private final Totals totals;
+    private final List<OrderMailItem> items;
+    private final MailAddress address;
+
+    OrderConfirmationMail(MailLayout layout, String orderNumber, Totals totals, List<OrderMailItem> items, MailAddress address) {
         super(layout);
         this.orderNumber = orderNumber;
-        this.total = total;
+        this.totals = totals;
         this.items = items;
+        this.address = address;
     }
 
     @Override
@@ -25,28 +33,32 @@ class OrderConfirmationMail extends MailTemplate {
 
     @Override
     protected String title(boolean tr) {
-        return tr ? "Siparişiniz Onaylandı! &#9989;" : "Order Confirmed! &#9989;";
+        return tr ? "Siparişinizi aldık" : "We have your order";
     }
 
     @Override
     protected String intro(boolean tr) {
-        return tr ? "Satın alımınız için teşekkür ederiz! Siparişiniz alındı ve işleme alınıyor."
-                : "Thank you for your purchase! Your order has been received and is being processed.";
+        return tr ? "Teşekkür ederiz. " + bold("#" + orderNumber) + " numaralı siparişiniz mağazalara iletildi. Kargoya verilince size yazacağız."
+                : "Thank you. Your order " + bold("#" + orderNumber) + " is with the stores. We will write to you when it ships.";
+    }
+
+    @Override
+    protected String button(boolean tr) {
+        return orderButton(orderNumber, tr);
     }
 
     @Override
     protected String details(boolean tr) {
-        return sectionTitle(tr ? "Sipariş Özeti" : "Order Summary")
-                + itemsTable(items, tr)
-                + layout.buildDivider()
-                + layout.buildInfoTable(
-                        layout.buildInfoRow(tr ? "Sipariş Numarası" : "Order Number", "#" + orderNumber),
-                        layout.buildInfoRow(tr ? "Toplam Tutar" : "Total Amount", money(total, tr)));
-    }
-
-    @Override
-    protected String note(boolean tr) {
-        return greenNote(tr ? "&#128666; Siparişiniz kargoya verildiğinde takip bilgisiyle birlikte sizi bilgilendireceğiz."
-                : "&#128666; We will notify you when your order is shipped with tracking information.");
+        String rows = "";
+        if (totals.discount().signum() > 0) {
+            rows += layout.row(tr ? "İndirim" : "Discount", "-" + money(totals.discount(), tr));
+        }
+        if (totals.shipping().signum() > 0) {
+            rows += layout.row(tr ? "Kargo" : "Shipping", money(totals.shipping(), tr));
+        }
+        rows += layout.row(tr ? "Toplam" : "Total", "<span style=\"font-size:18px;\">" + money(totals.total(), tr) + "</span>");
+        return cards(tr ? "Ürünler" : "Items", items, tr)
+                + layout.section(tr ? "Ödeme" : "Payment", TABLE + rows + "</table>")
+                + address(address, tr);
     }
 }

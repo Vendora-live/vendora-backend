@@ -1,6 +1,7 @@
 package com.vendora.notification.internal;
 
 import com.vendora.account.domain.User;
+import com.vendora.catalog.domain.Product;
 import com.vendora.mail.MailLayout;
 import com.vendora.order.CancelReason;
 import com.vendora.order.OrderCancelled;
@@ -9,14 +10,20 @@ import com.vendora.order.SubOrderStatusChanged;
 import com.vendora.order.domain.Order;
 import com.vendora.order.domain.OrderItem;
 import com.vendora.order.domain.OrderStatus;
+import com.vendora.payment.ExtraPaymentRefunded;
+import com.vendora.refund.RefundDecided;
+import com.vendora.refund.domain.RefundRequestStatus;
 import com.vendora.shared.DomainEvent;
 import com.vendora.shipping.IShipmentService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -28,12 +35,14 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 class OrderMailListener {
 
+    private static final String EXTRA_PAYMENT = "mail.extra-payment";
     private static final String CARRIER = "UPS"; // the real carrier comes with the shipping module (5.7)
 
     private final OrderReader orders;
     private final IShipmentService shipmentService;
     private final MailLayout layout;
     private final MailTransport transport;
+    private final JdbcTemplate jdbc;
 
     /** Who gets the mail, in which language, and what it says; built inside the read transaction. */
     private record Letter(Long recipientId, String to, String lang, MailTemplate template) {
@@ -47,8 +56,8 @@ class OrderMailListener {
     @TransactionalEventListener(id = "mail.order-confirmation")
     void confirmOrder(OrderPaid event) {
         orders.read(event.masterOrderId(), order -> Letter.toUser(order.getUser(), new OrderConfirmationMail(layout,
-                        order.getId().toString(), order.getGrandTotal(),
-                        activeSubOrders(order).flatMap(sub -> mailItems(sub).stream()).toList())))
+                        order.getId().toString(), totals(order),
+                        activeSubOrders(order).flatMap(sub -> mailItems(sub).stream()).toList(), address(order))))
                 .ifPresent(letter -> send(event, "order-confirmation", letter));
     }
 
@@ -95,12 +104,44 @@ class OrderMailListener {
         if (event.to() == OrderStatus.SHIPPED) {
             shipmentService.findTrackingNumber(event.subOrderId())
                     .flatMap(tracking -> orders.read(event.subOrderId(), sub -> Letter.toUser(sub.getUser(),
-                            new ShipmentCreatedMail(layout, orderNumber, tracking, CARRIER))))
+                            new ShipmentCreatedMail(layout, orderNumber, tracking, CARRIER, mailItems(sub), address(sub)))))
                     .ifPresent(letter -> send(event, "shipment-created", letter));
         } else if (event.to() == OrderStatus.DELIVERED) {
-            orders.read(event.subOrderId(), sub -> Letter.toUser(sub.getUser(), new OrderDeliveredMail(layout, orderNumber)))
+            orders.read(event.subOrderId(), sub -> Letter.toUser(sub.getUser(),
+                            new OrderDeliveredMail(layout, orderNumber, mailItems(sub))))
                     .ifPresent(letter -> send(event, "order-delivered", letter));
         }
+    }
+
+    /** Published only once the seller said no or the provider really took the refund. */
+    @Async
+    @TransactionalEventListener(id = "mail.refund-decision")
+    void tellBuyerAboutRefund(RefundDecided event) {
+        orders.readRefund(event.refundId(), refund -> {
+            String orderNumber = refund.getSubOrder().getParentOrder().getId().toString();
+            OrderMailItem item = mailItem(refund.getOrderItem());
+            return Letter.toUser(refund.getUser(), event.result() == RefundRequestStatus.REFUNDED
+                    ? new RefundApprovedMail(layout, orderNumber, refund.getRefundAmount(), item)
+                    : new RefundRejectedMail(layout, orderNumber, refund.getRejectionReason(), item));
+        }).ifPresent(letter -> send(event, "refund-decision", letter));
+    }
+
+    @Async
+    @TransactionalEventListener(id = EXTRA_PAYMENT)
+    void tellBuyerAboutExtraPayment(ExtraPaymentRefunded event) {
+        if (alreadySent(EXTRA_PAYMENT, event)) {
+            return;
+        }
+        orders.read(event.masterOrderId(), order -> Letter.toUser(order.getUser(),
+                        new ExtraPaymentMail(layout, order.getId().toString(), event.amount())))
+                .ifPresent(letter -> send(event, "extra-payment", letter));
+    }
+
+    /** The provider may report the same payment for days, longer than the mail provider remembers our key. */
+    private boolean alreadySent(String listenerId, DomainEvent event) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM event_publication WHERE listener_id = ? "
+                        + "AND completion_date IS NOT NULL AND (serialized_event::json ->> 'eventId') = ?)",
+                Boolean.class, listenerId, event.eventId().toString()));
     }
 
     private void send(DomainEvent event, String type, Letter letter) {
@@ -118,6 +159,26 @@ class OrderMailListener {
     }
 
     private static OrderMailItem mailItem(OrderItem item) {
-        return new OrderMailItem(item.getProduct().getName(), item.getQuantity(), item.getPrice());
+        Product product = item.getProduct();
+        return new OrderMailItem(product.getId(), product.primaryImageUrl(), product.getStore().getName(), product.getName(),
+                item.getQuantity(), item.getPrice());
+    }
+
+    private static MailAddress address(Order order) {
+        User user = order.getUser();
+        String name = Stream.of(user.getFirstName(), user.getLastName())
+                .filter(part -> part != null && !part.isBlank())
+                .collect(Collectors.joining(" "));
+        return new MailAddress(name, order.getAddress().getDistrict(), order.getAddress().getCity());
+    }
+
+    private static OrderConfirmationMail.Totals totals(Order master) {
+        return new OrderConfirmationMail.Totals(orZero(master.getDiscountAmount()),
+                activeSubOrders(master).map(sub -> orZero(sub.getShippingCost())).reduce(BigDecimal.ZERO, BigDecimal::add),
+                master.getGrandTotal());
+    }
+
+    private static BigDecimal orZero(BigDecimal amount) {
+        return amount == null ? BigDecimal.ZERO : amount;
     }
 }

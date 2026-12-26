@@ -17,4 +17,7 @@ public interface IWishlistService {
     RestPageableEntity<DtoWishlistResponse> getMyWishlist(Long userId, RestPageableRequest request);
 
     List<Long> getMyProductIds(Long userId);
+
+    /** Everyone who has this product among their favourites. */
+    List<Long> findUserIdsByProductId(Long productId);
 }

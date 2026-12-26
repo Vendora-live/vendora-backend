@@ -206,8 +206,18 @@ public class RefundServiceImpl implements IRefundService {
     }
 
     @Override
+    public Optional<RefundRequest> findEntityById(Long refundId) {
+        return refundRequestRepository.findById(refundId);
+    }
+
+    @Override
     public Optional<Long> findBuyerId(Long refundId) {
         return refundRequestRepository.findBuyerId(refundId);
+    }
+
+    @Override
+    public Optional<Long> findMasterOrderId(Long refundId) {
+        return refundRequestRepository.findMasterOrderId(refundId);
     }
 
     /** Locks the master order, so approve and reject of the same request never overlap. Call inside a transaction. */

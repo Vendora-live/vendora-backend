@@ -12,6 +12,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.cors.CorsConfigurationSource;
 
@@ -42,6 +43,9 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
 
+                        // The end of a live (SSE) connection comes through here again without its user; it was checked when it opened.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+
                         // auth (the mobile handoff creator needs a signed-in session; it must stay above the permitAll)
                         .requestMatchers("/api/auth/mobile/web-handoff").authenticated()
                         .requestMatchers("/api/auth/**").permitAll()
@@ -67,7 +71,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/users/**").hasRole("ADMIN")
 
                         // static resources
-                        .requestMatchers("/logo.png").permitAll()
+                        .requestMatchers("/logo.png", "/instagram.png").permitAll()
                         .requestMatchers("/uploads/**").permitAll()
 
                         // swagger

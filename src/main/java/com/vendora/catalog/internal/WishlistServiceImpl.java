@@ -83,4 +83,9 @@ public class WishlistServiceImpl implements IWishlistService {
     public List<Long> getMyProductIds(Long userId) {
         return wishlistRepository.findProductIdsByUserId(userId);
     }
+
+    @Override
+    public List<Long> findUserIdsByProductId(Long productId) {
+        return wishlistRepository.findUserIdsByProductId(productId);
+    }
 }

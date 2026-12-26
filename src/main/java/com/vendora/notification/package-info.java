@@ -1,9 +1,11 @@
 @ApplicationModule(allowedDependencies = {
         "account :: domain",
+        "catalog",
         "catalog :: domain",
         "mail",
         "order",
         "order :: domain",
+        "payment",
         "refund",
         "refund :: domain",
         "shared",

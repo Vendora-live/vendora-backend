@@ -2,17 +2,28 @@ package com.vendora.notification.internal;
 
 import com.vendora.mail.MailLayout;
 
+import java.util.List;
+
+import static com.vendora.mail.MailLayout.TABLE;
+import static com.vendora.mail.MailLayout.escape;
+
+/** One per package: shows only what is inside. */
 class ShipmentCreatedMail extends MailTemplate {
 
     private final String orderNumber;
     private final String trackingNumber;
     private final String carrier;
+    private final List<OrderMailItem> items;
+    private final MailAddress address;
 
-    ShipmentCreatedMail(MailLayout layout, String orderNumber, String trackingNumber, String carrier) {
+    ShipmentCreatedMail(MailLayout layout, String orderNumber, String trackingNumber, String carrier,
+                        List<OrderMailItem> items, MailAddress address) {
         super(layout);
         this.orderNumber = orderNumber;
         this.trackingNumber = trackingNumber;
         this.carrier = carrier;
+        this.items = items;
+        this.address = address;
     }
 
     @Override
@@ -22,28 +33,26 @@ class ShipmentCreatedMail extends MailTemplate {
 
     @Override
     protected String title(boolean tr) {
-        return tr ? "Siparişiniz Yolda! &#128666;" : "Your Order is On Its Way! &#128666;";
+        return tr ? "Siparişiniz yolda" : "Your order is on its way";
     }
 
     @Override
     protected String intro(boolean tr) {
-        return tr ? "Harika haber! #" + orderNumber + " numaralı siparişiniz kargoya verildi."
-                : "Great news! Your order " + bold("#" + orderNumber) + " has been shipped.";
+        return tr ? bold("#" + orderNumber) + " numaralı siparişinizdeki aşağıdaki ürünler kargoya verildi."
+                : "These items from your order " + bold("#" + orderNumber) + " have been shipped.";
+    }
+
+    @Override
+    protected String button(boolean tr) {
+        return orderButton(orderNumber, tr);
     }
 
     @Override
     protected String details(boolean tr) {
-        return sectionTitle(tr ? "Kargo Detayları" : "Shipment Details")
-                + layout.buildInfoTable(
-                        layout.buildInfoRow(tr ? "Kargo Firması" : "Cargo Firm", escape(carrier)),
-                        layout.buildInfoRow(tr ? "Takip Numarası" : "Tracking Number",
-                                "<span style=\"font-family:monospace;background:#f3f4f6;padding:3px 10px;"
-                                        + "border-radius:6px;font-size:14px;color:#111827;\">" + escape(trackingNumber) + "</span>"));
-    }
-
-    @Override
-    protected String note(boolean tr) {
-        return greenNote(tr ? "Yukarıdaki takip numarasıyla kargo firmasının web sitesinden gönderinizi takip edebilirsiniz."
-                : "You can track your shipment using the tracking number above on the cargo firm's website.");
+        return cards(tr ? "Paketinizdeki ürünler" : "In this package", items, tr)
+                + layout.section(tr ? "Kargo bilgileri" : "Shipping details", TABLE
+                        + layout.row(tr ? "Kargo firması" : "Carrier", escape(carrier))
+                        + layout.row(tr ? "Takip numarası" : "Tracking number", escape(trackingNumber)) + "</table>")
+                + address(address, tr);
     }
 }

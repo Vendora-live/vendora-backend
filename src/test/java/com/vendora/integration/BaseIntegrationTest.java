@@ -47,7 +47,11 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.UUID;
 
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
@@ -86,21 +90,46 @@ public abstract class BaseIntegrationTest {
     /** Plays iyzico, same rules. */
     protected static final WireMockServer IYZICO = new WireMockServer(WireMockConfiguration.options().dynamicPort());
 
+    /** Plays Firebase and Google's sign-in for it, same rules. */
+    protected static final WireMockServer FIREBASE = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+
     static {
         STRIPE.start();
         IYZICO.start();
+        FIREBASE.start();
+        FIREBASE.stubFor(WireMock.post("/token").willReturn(WireMock.okJson(
+                "{\"access_token\":\"firebase-token\",\"expires_in\":3600,\"token_type\":\"Bearer\"}")));
     }
 
     @DynamicPropertySource
     static void dynamicProperties(DynamicPropertyRegistry registry) {
         registry.add("stripe.api-base", STRIPE::baseUrl);
         registry.add("iyzico.base-url", IYZICO::baseUrl);
+        registry.add("firebase.base-url", FIREBASE::baseUrl);
+        registry.add("firebase.credentials", BaseIntegrationTest::firebaseKey);
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    /** A key like the one Firebase hands out, made up here and known to nobody. */
+    private static String firebaseKey() {
+        try {
+            KeyPairGenerator rsa = KeyPairGenerator.getInstance("RSA");
+            rsa.initialize(2048);
+            String pem = "-----BEGIN PRIVATE KEY-----\\n"
+                    + Base64.getEncoder().encodeToString(rsa.generateKeyPair().getPrivate().getEncoded())
+                    + "\\n-----END PRIVATE KEY-----\\n";
+            String file = """
+                    {"type":"service_account","project_id":"vendora-test","private_key_id":"1","private_key":"%s",
+                     "client_email":"push@vendora-test.iam","client_id":"1","token_uri":"%s/token"}""".formatted(pem, FIREBASE.baseUrl());
+            return "base64:" + Base64.getEncoder().encodeToString(file.getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @MockBean

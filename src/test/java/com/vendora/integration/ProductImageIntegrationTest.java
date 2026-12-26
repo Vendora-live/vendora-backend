@@ -61,6 +61,13 @@ class ProductImageIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void the_pictures_of_the_mails_are_open_to_everyone() {
+        for (String path : new String[]{"/logo.png", "/instagram.png"}) {
+            assertEquals(200, restTemplate.getForEntity(path, byte[].class).getStatusCode().value(), path);
+        }
+    }
+
+    @Test
     void old_records_with_a_bare_file_name_are_served_from_the_uploads_root() throws Exception {
         Files.write(uploads.resolve("iPhone-15-Pro.jpg"), PICTURE);
 
