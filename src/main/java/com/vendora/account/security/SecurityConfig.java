@@ -71,7 +71,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/users/**").hasRole("ADMIN")
 
                         // static resources
-                        .requestMatchers("/logo.png").permitAll()
+                        .requestMatchers("/logo.png", "/instagram.png").permitAll()
                         .requestMatchers("/uploads/**").permitAll()
 
                         // swagger

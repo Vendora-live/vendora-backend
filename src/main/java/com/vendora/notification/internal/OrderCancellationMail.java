@@ -22,19 +22,23 @@ class OrderCancellationMail extends MailTemplate {
 
     @Override
     protected String title(boolean tr) {
-        return tr ? "Sipariş İptal Edildi" : "Order Cancelled";
+        return tr ? "Siparişiniz iptal edildi" : "Your order has been cancelled";
     }
 
     @Override
     protected String intro(boolean tr) {
-        return tr ? "#" + orderNumber + " numaralı siparişiniz iptal edildi."
-                : "Your order " + bold("#" + orderNumber) + " has been cancelled.";
+        return tr ? bold("#" + orderNumber) + " numaralı siparişiniz iptal edildi.<br>Neden: " + reasonTr
+                : "Your order " + bold("#" + orderNumber) + " has been cancelled.<br>Reason: " + reasonEn;
     }
 
     @Override
-    protected String note(boolean tr) {
-        return layout.buildAlert(tr ? "Neden: " + reasonTr : "Reason: " + reasonEn, "#fef2f2", "#ef4444", "#991b1b")
-                + blueNote(tr ? "Bu sipariş için ödeme yaptıysanız, iade işleminiz 3-5 iş günü içinde gerçekleştirilecektir."
-                        : "If you paid for this order, a refund will be processed within 3-5 business days.");
+    protected String button(boolean tr) {
+        return orderButton(orderNumber, tr);
+    }
+
+    @Override
+    protected String details(boolean tr) {
+        return layout.note(tr ? "Bu sipariş için ödeme yaptıysanız, para 3-5 iş günü içinde kartınıza geri döner."
+                : "If you paid for this order, the money will be back on your card within 3-5 business days.");
     }
 }

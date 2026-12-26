@@ -206,6 +206,11 @@ public class RefundServiceImpl implements IRefundService {
     }
 
     @Override
+    public Optional<RefundRequest> findEntityById(Long refundId) {
+        return refundRequestRepository.findById(refundId);
+    }
+
+    @Override
     public Optional<Long> findBuyerId(Long refundId) {
         return refundRequestRepository.findBuyerId(refundId);
     }

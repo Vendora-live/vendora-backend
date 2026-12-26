@@ -1,19 +1,23 @@
 package com.vendora.notification.internal;
 
 import com.vendora.mail.MailLayout;
-import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.function.Function;
 
-/**
- * Template Method: every order mail is title + intro, then details, button and closing note with a divider
- * between them. Subclasses fill the parts; an empty part disappears together with its divider.
- */
+import static com.vendora.mail.MailLayout.FONT;
+import static com.vendora.mail.MailLayout.INK;
+import static com.vendora.mail.MailLayout.LINE;
+import static com.vendora.mail.MailLayout.MUTED;
+import static com.vendora.mail.MailLayout.TABLE;
+import static com.vendora.mail.MailLayout.escape;
+
+/** Template Method: every order mail is title + intro, one button, then the details. Subclasses fill the parts. */
 abstract class MailTemplate {
+
+    private static final int LONGEST_NAME = 80;
 
     record Rendered(String subject, String html) {
     }
@@ -26,12 +30,7 @@ abstract class MailTemplate {
 
     final Rendered render(String lang) {
         boolean tr = MailLayout.isTr(lang);
-        String head = "<h2 style=\"color:#111827;margin:0 0 8px;font-size:22px;\">" + title(tr) + "</h2>"
-                + "<p style=\"color:#6b7280;font-size:15px;line-height:1.7;margin:0;\">" + intro(tr) + "</p>";
-        String content = Stream.of(head, details(tr), button(tr), note(tr))
-                .filter(part -> !part.isEmpty())
-                .collect(Collectors.joining(layout.buildDivider()));
-        return new Rendered(subject(tr), layout.buildBase(content, lang));
+        return new Rendered(subject(tr), layout.page(lang, title(tr), intro(tr), button(tr), details(tr)));
     }
 
     protected abstract String subject(boolean tr);
@@ -40,60 +39,68 @@ abstract class MailTemplate {
 
     protected abstract String intro(boolean tr);
 
+    protected abstract String button(boolean tr);
+
+    /** Sections of {@link MailLayout}, may be empty. */
     protected String details(boolean tr) {
-        return "";
-    }
-
-    protected String button(boolean tr) {
-        return "";
-    }
-
-    protected String note(boolean tr) {
         return "";
     }
 
     // ─── building blocks ──────────────────────────────────────────────────────
 
-    /** For every value that comes from a user or another company. */
-    protected static String escape(String value) {
-        return HtmlUtils.htmlEscape(value, "UTF-8");
-    }
-
-    /** Amount in the mail's language, independent of the server locale: tr "39,98 TL", en "39.98 TL". */
+    /** Amount in the mail's language, independent of the server locale: tr "1.039,98 TL", en "1,039.98 TL". */
     protected static String money(BigDecimal amount, boolean tr) {
-        return String.format(tr ? Locale.forLanguageTag("tr") : Locale.ENGLISH, "%.2f TL", amount);
+        return String.format(tr ? Locale.forLanguageTag("tr") : Locale.ENGLISH, "%,.2f TL", amount);
     }
 
     protected static String bold(String text) {
-        return "<b style=\"color:#111827;\">" + text + "</b>";
+        return "<b style=\"color:" + INK + ";\">" + text + "</b>";
     }
 
-    protected static String sectionTitle(String text) {
-        return "<p style=\"color:#374151;font-size:15px;font-weight:600;margin:0 0 12px;\">" + text + "</p>";
+    protected String orderButton(String orderNumber, boolean tr) {
+        return layout.button(layout.baseUrl() + "/individual/orders/" + orderNumber, tr ? "Siparişimi gör" : "View my order");
     }
 
-    protected static String itemsTable(List<OrderMailItem> items, boolean tr) {
-        StringBuilder sb = new StringBuilder("<table class=\"items-table\"><tr>")
-                .append("<th style=\"text-align:left;\">").append(tr ? "Ürün" : "Product").append("</th>")
-                .append("<th style=\"text-align:center;\">").append(tr ? "Adet" : "Qty").append("</th>")
-                .append("<th style=\"text-align:right;\">").append(tr ? "Fiyat" : "Price").append("</th>")
-                .append("</tr>");
-        for (OrderMailItem item : items) {
-            BigDecimal subtotal = item.unitPrice().multiply(BigDecimal.valueOf(item.quantity()));
-            sb.append("<tr>")
-                    .append("<td>").append(escape(item.productName())).append("</td>")
-                    .append("<td style=\"text-align:center;\">").append(item.quantity()).append("</td>")
-                    .append("<td style=\"text-align:right;\">").append(money(subtotal, tr)).append("</td>")
-                    .append("</tr>");
+    protected String address(MailAddress address, boolean tr) {
+        return layout.section(tr ? "Teslimat adresi" : "Delivery address", layout.text(
+                (address.name().isEmpty() ? "" : escape(address.name()) + "<br>")
+                        + escape(address.district()) + " / " + escape(address.city())));
+    }
+
+    /** One card per line; a click opens the product. */
+    protected String cards(String title, List<OrderMailItem> items, boolean tr) {
+        return cards(title, items, item -> "/individual/products/" + item.productId(), tr);
+    }
+
+    protected String cards(String title, List<OrderMailItem> items, Function<OrderMailItem, String> page, boolean tr) {
+        StringBuilder cards = new StringBuilder(TABLE);
+        for (int i = 0; i < items.size(); i++) {
+            cards.append(card(items.get(i), layout.baseUrl() + page.apply(items.get(i)), i == items.size() - 1, tr));
         }
-        return sb.append("</table>").toString();
+        return layout.section(title, cards.append("</table>").toString());
     }
 
-    protected String greenNote(String text) {
-        return layout.buildAlert(text, "#f0fdf4", "#22c55e", "#166534");
+    private String card(OrderMailItem item, String url, boolean last, boolean tr) {
+        String name = escape(shorten(item.productName()));
+        String line = last ? "" : "border-bottom:1px solid " + LINE + ";";
+        String imageUrl = layout.imageUrl(item.imageUrl());
+        String image = imageUrl == null
+                ? "<div style=\"width:88px;height:88px;border-radius:10px;background:#f1f3f5;\"></div>"
+                : "<a href=\"" + url + "\"><img src=\"" + escape(imageUrl) + "\" width=\"88\" height=\"88\" alt=\"" + name
+                        + "\" style=\"display:block;border:0;border-radius:10px;object-fit:cover;background:#f1f3f5;font-size:12px;color:"
+                        + MUTED + ";\"></a>";
+        BigDecimal subtotal = item.unitPrice().multiply(BigDecimal.valueOf(item.quantity()));
+        return "<tr><td width=\"88\" valign=\"top\" style=\"padding:16px 0;" + line + "\">" + image + "</td>"
+                + "<td valign=\"top\" style=\"padding:16px 0 16px 16px;" + line + FONT + "\">"
+                + "<div style=\"font-size:13px;line-height:18px;color:" + MUTED + ";\">" + escape(item.storeName()) + "</div>"
+                + "<a href=\"" + url + "\" style=\"display:block;margin:2px 0 6px;font-size:15px;line-height:21px;font-weight:600;color:"
+                + INK + ";text-decoration:none;\">" + name + "</a>"
+                + TABLE + "<tr><td style=\"" + FONT + "font-size:14px;color:" + MUTED + ";\">" + (tr ? "Adet: " : "Qty: ") + item.quantity() + "</td>"
+                + "<td align=\"right\" style=\"" + FONT + "font-size:15px;font-weight:700;color:" + INK + ";\">" + money(subtotal, tr)
+                + "</td></tr></table></td></tr>";
     }
 
-    protected String blueNote(String text) {
-        return layout.buildAlert(text, "#eff6ff", "#3b82f6", "#1e40af");
+    private static String shorten(String name) {
+        return name.length() <= LONGEST_NAME ? name : name.substring(0, LONGEST_NAME - 1).stripTrailing() + "…";
     }
 }

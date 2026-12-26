@@ -2,9 +2,9 @@ package com.vendora.account.internal;
 
 import com.vendora.mail.EmailSender;
 import com.vendora.mail.MailLayout;
+import com.vendora.mail.MailLayouts;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,8 +21,7 @@ class AccountMailerTest {
 
     private void check(String golden, String subject, Consumer<AccountMailer> send) throws IOException {
         EmailSender sender = mock(EmailSender.class);
-        MailLayout layout = new MailLayout(sender);
-        ReflectionTestUtils.setField(layout, "baseUrl", "http://localhost:4200");
+        MailLayout layout = MailLayouts.standard(sender);
 
         send.accept(new AccountMailer(layout));
 
@@ -31,7 +30,7 @@ class AccountMailerTest {
         verify(sender).send(org.mockito.ArgumentMatchers.eq("u@test.com"), subjectCaptor.capture(), htmlCaptor.capture());
         assertEquals(subject, subjectCaptor.getValue());
         try (InputStream in = getClass().getResourceAsStream("/mail-golden/" + golden + ".html")) {
-            assertEquals(new String(in.readAllBytes(), StandardCharsets.UTF_8), htmlCaptor.getValue());
+            assertEquals(new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n"), htmlCaptor.getValue());
         }
     }
 
@@ -67,8 +66,7 @@ class AccountMailerTest {
 
     private String sentHtml(Consumer<AccountMailer> send) {
         EmailSender sender = mock(EmailSender.class);
-        MailLayout layout = new MailLayout(sender);
-        ReflectionTestUtils.setField(layout, "baseUrl", "http://localhost:4200");
+        MailLayout layout = MailLayouts.standard(sender);
         send.accept(new AccountMailer(layout));
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
         verify(sender).send(org.mockito.ArgumentMatchers.eq("u@test.com"), org.mockito.ArgumentMatchers.anyString(), html.capture());

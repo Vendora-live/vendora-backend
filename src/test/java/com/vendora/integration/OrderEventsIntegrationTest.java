@@ -18,13 +18,19 @@ import com.vendora.notification.internal.SnsMailTransport;
 import com.vendora.notification.internal.SnsMailTransportTest;
 import com.vendora.notification.internal.OutgoingMail;
 import com.vendora.order.domain.Order;
+import com.vendora.order.SubOrderStatusChanged;
 import com.vendora.order.domain.OrderStatus;
+import com.vendora.payment.ExtraPaymentRefunded;
+import com.vendora.payment.UnexpectedPaymentReceived;
+import com.vendora.payment.domain.PaymentProvider;
+import com.vendora.refund.RefundDecided;
 import com.vendora.store.domain.Store;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -65,6 +71,7 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
     @Autowired CheckoutFacade checkoutFacade;
     @Autowired EventRetryJob retryJob;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ApplicationEventPublisher events;
     @Autowired ThreadPoolTaskExecutor applicationTaskExecutor;
     @MockBean SseEmitterService sse;
 
@@ -351,6 +358,9 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
         Map<String, Object> shipment = jdbc.queryForMap("SELECT id, tracking_number FROM shipments WHERE order_id = ?", sub.getId());
         assertEquals("Siparişiniz Kargoya Verildi! #" + master.getId() + " - Vendora", delivered.get(0).subject());
         assertTrue(delivered.get(0).html().contains(shipment.get("tracking_number").toString()));
+        assertTrue(delivered.get(0).html().contains("Kadikoy / Istanbul"));
+        assertFalse(delivered.get(0).html().contains("5551234567"), "no phone in a mail");
+        assertFalse(delivered.get(0).html().contains("Test Street"), "no full address in a mail");
 
         call(HttpMethod.PUT, "/api/shipments/" + shipment.get("id") + "/status?newStatus=DELIVERED", admin, null);
         await("delivered mail", () -> delivered.size() == 2);
@@ -370,7 +380,31 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    void refundDecisionReachesTheBuyer() {
+    void aPackageMailShowsOnlyWhatIsInThatPackage() {
+        Store other = createStore(createActiveUser(uid() + "@seller2.com", "pass", RoleType.CORPORATE));
+        Product elsewhere = createProduct(other, new BigDecimal("7.00"));
+        jdbc.update("UPDATE products SET name = 'Other Package' WHERE id = ?", elsewhere.getId());
+        Order second = createOrder(buyer, master.getAddress(), master, OrderStatus.PENDING);
+        second.setStore(other);
+        createOrderItem(orderRepository.save(second), elsewhere, 1);
+
+        for (OrderStatus to : List.of(OrderStatus.SHIPPED, OrderStatus.DELIVERED)) {
+            jdbc.update("INSERT INTO shipments (order_id, tracking_number, status, created_at) SELECT ?, ?, 1, now() "
+                    + "WHERE NOT EXISTS (SELECT 1 FROM shipments WHERE order_id = ?)", sub.getId(), "TRK" + uid(), sub.getId());
+            delivered.clear();
+            publish(SubOrderStatusChanged.of(sub.getId(), master.getId(), OrderStatus.PAID, to));
+            await(to + " mail", () -> delivered.size() == 1);
+
+            assertTrue(delivered.get(0).html().contains("Test Product"));
+            assertFalse(delivered.get(0).html().contains("Other Package"));
+        }
+    }
+
+    private void publish(Object event) {
+        new TransactionTemplate(txManager).executeWithoutResult(status -> events.publishEvent(event));
+    }
+
+    private com.vendora.refund.domain.RefundRequest refundRequest() {
         jdbc.update("UPDATE orders SET status = 'DELIVERED' WHERE id = ?", sub.getId());
         com.vendora.refund.domain.RefundRequest request = new com.vendora.refund.domain.RefundRequest();
         request.setUser(buyer);
@@ -378,14 +412,71 @@ class OrderEventsIntegrationTest extends BaseIntegrationTest {
         request.setOrderItem(em.createQuery("SELECT i FROM OrderItem i WHERE i.order.id = :id",
                 com.vendora.order.domain.OrderItem.class).setParameter("id", sub.getId()).getSingleResult());
         request.setReason("broken");
-        request.setRefundAmount(BigDecimal.TEN);
+        request.setRefundAmount(new BigDecimal("12.50"));
         request.setStatus(com.vendora.refund.domain.RefundRequestStatus.PENDING);
-        request = refundRequestRepository.save(request);
+        return refundRequestRepository.save(request);
+    }
+
+    @Test
+    void refundDecisionReachesTheBuyer() {
+        com.vendora.refund.domain.RefundRequest request = refundRequest();
 
         call(HttpMethod.PATCH, "/api/refunds/" + request.getId() + "/reject?storeId=" + sub.getStore().getId(), seller,
-                "{\"rejectionReason\":\"no\"}");
+                "{\"rejectionReason\":\"Etiketi koparılmış\"}");
 
         verify(sse, timeout(5000)).sendToUser(eq(buyer.getId()), eq("notification"), contains("REFUND_REJECTED"));
+        await("rejection mail", () -> delivered.size() == 1);
+        assertEquals(buyer.getEmail(), delivered.get(0).to());
+        assertEquals("İade Talebiniz Reddedildi #" + master.getId() + " - Vendora", delivered.get(0).subject());
+        assertTrue(delivered.get(0).html().contains("Etiketi koparılmış"));
+        assertTrue(delivered.get(0).html().contains("Test Product"));
+    }
+
+    @Test
+    void anApprovedRefundMailsTheAmount() {
+        com.vendora.refund.domain.RefundRequest request = refundRequest();
+
+        publish(RefundDecided.of(request.getId(), com.vendora.refund.domain.RefundRequestStatus.REFUNDED));
+
+        await("approval mail", () -> delivered.size() == 1);
+        assertEquals(buyer.getEmail(), delivered.get(0).to());
+        assertEquals("İadeniz Onaylandı #" + master.getId() + " - Vendora", delivered.get(0).subject());
+        assertTrue(delivered.get(0).html().contains("12,50 TL"));
+        assertTrue(delivered.get(0).key().endsWith(":refund-decision:" + buyer.getId()));
+    }
+
+    @Test
+    void anExtraPaymentReportedAgainSendsOneMail() {
+        UnexpectedPaymentReceived payment = new UnexpectedPaymentReceived(java.util.UUID.randomUUID(), java.time.Instant.now(),
+                master.getId(), PaymentProvider.STRIPE, "pi_" + uid(), new BigDecimal("55.00"));
+
+        for (int i = 1; i <= 2; i++) {
+            int handled = i;
+            publish(ExtraPaymentRefunded.of(payment));
+            await("handled", () -> publications("ExtraPaymentRefunded").stream()
+                    .filter(p -> p.get("listener_id").equals("mail.extra-payment") && p.get("completion_date") != null).count() == handled);
+        }
+
+        assertEquals(1, delivered.size());
+        assertEquals("Fazla Ödemeniz İade Edildi #" + master.getId() + " - Vendora", delivered.get(0).subject());
+        assertTrue(delivered.get(0).html().contains("55,00 TL"));
+    }
+
+    @Test
+    void anExtraPaymentMailThatFailedIsTriedAgain() {
+        UnexpectedPaymentReceived payment = new UnexpectedPaymentReceived(java.util.UUID.randomUUID(), java.time.Instant.now(),
+                master.getId(), PaymentProvider.STRIPE, "pi_" + uid(), new BigDecimal("55.00"));
+        providerDown = true;
+        publish(ExtraPaymentRefunded.of(payment));
+        await("tried", () -> !mockingDetails(mailTransport).getInvocations().isEmpty());
+        awaitIdle();
+        providerDown = false;
+        makeOlder(Duration.ofMinutes(3));
+
+        retryJob.retryIncomplete();
+
+        await("closed", () -> open("ExtraPaymentRefunded") == 0);
+        assertEquals(1, delivered.size());
     }
 
     @Test

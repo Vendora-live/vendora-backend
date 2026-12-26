@@ -256,6 +256,7 @@ class NotificationIntegrationTest extends BaseIntegrationTest {
         awaitIdle();
 
         assertEquals(0, bell(buyer).size());
+        org.mockito.Mockito.verify(mailTransport, org.mockito.Mockito.never()).send(org.mockito.ArgumentMatchers.argThat(mail -> mail.key().contains(":extra-payment:")));
     }
 
     // ── read state ──

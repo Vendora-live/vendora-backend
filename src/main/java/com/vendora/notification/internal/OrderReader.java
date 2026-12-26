@@ -2,6 +2,8 @@ package com.vendora.notification.internal;
 
 import com.vendora.order.IOrderService;
 import com.vendora.order.domain.Order;
+import com.vendora.refund.IRefundService;
+import com.vendora.refund.domain.RefundRequest;
 import com.vendora.shared.exception.BaseException;
 import com.vendora.shared.exception.MessageType;
 import org.springframework.stereotype.Component;
@@ -11,15 +13,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.Optional;
 import java.util.function.Function;
 
-/** Reads an order for a listener in a short transaction of its own, over before anything is sent. */
+/** Reads an order or a refund for a listener in a short transaction of its own, over before anything is sent. */
 @Component
 class OrderReader {
 
     private final IOrderService orderService;
+    private final IRefundService refundService;
     private final TransactionTemplate transaction;
 
-    OrderReader(IOrderService orderService, PlatformTransactionManager txManager) {
+    OrderReader(IOrderService orderService, IRefundService refundService, PlatformTransactionManager txManager) {
         this.orderService = orderService;
+        this.refundService = refundService;
         this.transaction = new TransactionTemplate(txManager);
         this.transaction.setReadOnly(true);
     }
@@ -37,5 +41,10 @@ class OrderReader {
             }
             throw e;
         }
+    }
+
+    /** Same rules as {@link #read}. */
+    <T> Optional<T> readRefund(Long refundId, Function<RefundRequest, T> mapper) {
+        return transaction.execute(status -> refundService.findEntityById(refundId).map(mapper));
     }
 }

@@ -1,19 +1,47 @@
 package com.vendora.mail;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.HtmlUtils;
 
-/** The shared look of every Vendora mail (page frame, buttons, tables) and the single way to send one. */
+import java.util.Arrays;
+import java.util.stream.Collectors;
+
+/**
+ * The shared look of every Vendora mail and the single way to send an account mail. Tables and inline styles only,
+ * images with a fixed size and a text: mail programs drop most CSS and may hide pictures. No SVG, no WebP.
+ */
 @Component
-@RequiredArgsConstructor
 public class MailLayout {
 
-    @Value("${app.mail.base-url}")
-    private String baseUrl;
+    public static final String INK = "#1b1f27";
+    public static final String MUTED = "#5d6270";
+    public static final String LINE = "#e6e8ec";
+    private static final String TEAL = "#0F766E";
+    public static final String FONT = "font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
+    public static final String TABLE = "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">";
+    private static final String LINK = "color:" + TEAL + ";font-weight:600;text-decoration:none;";
 
     private final EmailSender emailSender;
+    private final String baseUrl;
+    private final String backendUrl;
+    private final String instagramUrl;
+    private final String contactAddress;
 
+    /** An empty Instagram or contact address simply does not show up in the footer. */
+    public MailLayout(EmailSender emailSender,
+                      @Value("${app.mail.base-url}") String baseUrl,
+                      @Value("${app.backend.base-url}") String backendUrl,
+                      @Value("${app.mail.instagram-url:}") String instagramUrl,
+                      @Value("${app.mail.contact-address:}") String contactAddress) {
+        this.emailSender = emailSender;
+        this.baseUrl = baseUrl;
+        this.backendUrl = backendUrl;
+        this.instagramUrl = instagramUrl;
+        this.contactAddress = contactAddress;
+    }
+
+    /** Of the web shop. */
     public String baseUrl() {
         return baseUrl;
     }
@@ -22,98 +50,94 @@ public class MailLayout {
         return "tr".equalsIgnoreCase(lang);
     }
 
-    public String buildBase(String content, String lang) {
+    /** For every value that comes from a user or another company. */
+    public static String escape(String value) {
+        return HtmlUtils.htmlEscape(value, "UTF-8");
+    }
+
+    /** Title and intro, then the sections one below the other; an empty section leaves no gap. */
+    public String page(String lang, String title, String intro, String... sections) {
         boolean tr = isTr(lang);
-        String logoHtml = "<a href=\"" + baseUrl + "\">"
-                + "<img src=\"https://api.vendora.live/logo.png\" alt=\"Vendora\" style=\"height:48px;width:auto;\" />"
-                + "</a>";
-
-        String footerLine1 = tr
-                ? "Bu e-posta otomatik olarak gönderilmiştir. Lütfen yanıtlamayın."
-                : "This email was sent automatically. Please do not reply.";
-        String footerLine2 = tr
-                ? "&#169; 2026 Vendora. Tüm hakları saklıdır."
-                : "&#169; 2026 Vendora. All rights reserved.";
-
-        return "<!DOCTYPE html>"
-                + "<html lang=\"" + (tr ? "tr" : "en") + "\"><head><meta charset=\"UTF-8\">"
-                + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">"
-                + "<style>"
-                + "body{margin:0;padding:0;background:#f4f6f9;font-family:'Segoe UI',Tahoma,Arial,sans-serif;}"
-                + "table{border-collapse:collapse;mso-table-lspace:0;mso-table-rspace:0;}"
-                + ".wrapper{width:100%;background:#f4f6f9;padding:32px 0;}"
-                + ".container{width:600px;max-width:100%;margin:0 auto;background:#ffffff;"
-                + "border-radius:16px;overflow:hidden;box-shadow:0 2px 20px rgba(0,0,0,0.08);}"
-                + ".header{background:#ffffff;padding:24px 40px;text-align:center;border-bottom:2px solid #f0f0f0;}"
-                + ".body-content{padding:40px;color:#374151;}"
-                + ".footer-content{background:#f9fafb;padding:24px 40px;text-align:center;border-top:1px solid #eef0f3;}"
-                + ".divider{height:1px;background:#eef0f3;margin:28px 0;border:none;}"
-                + ".btn{display:inline-block;padding:14px 32px;border-radius:8px;font-weight:700;"
-                + "font-size:15px;text-decoration:none;letter-spacing:0.3px;"
-                + "box-shadow:0 2px 8px rgba(0,0,0,0.12);color:#ffffff !important;}"
-                + ".alert{padding:14px 18px;border-radius:8px;margin:20px 0;font-size:14px;line-height:1.6;}"
-                + ".info-table{width:100%;border-collapse:collapse;margin:20px 0;"
-                + "border:1px solid #eef0f3;border-radius:8px;overflow:hidden;}"
-                + ".info-table td{padding:12px 16px;font-size:14px;border-bottom:1px solid #eef0f3;}"
-                + ".info-table tr:last-child td{border-bottom:none;}"
-                + ".items-table{width:100%;border-collapse:collapse;margin:20px 0;border:1px solid #eef0f3;}"
-                + ".items-table th{padding:12px 16px;background:#f9fafb;font-size:13px;"
-                + "color:#6b7280;font-weight:600;border-bottom:1px solid #eef0f3;}"
-                + ".items-table td{padding:12px 16px;font-size:14px;color:#374151;border-bottom:1px solid #f3f4f6;}"
-                + ".items-table tr:last-child td{border-bottom:none;}"
-                + ".items-table tr:nth-child(even) td{background:#fafbfc;}"
-                + "@media only screen and (max-width:620px){"
-                + ".container{width:100% !important;border-radius:0 !important;}"
-                + ".body-content{padding:24px 16px !important;}"
-                + ".header{padding:20px 16px !important;}"
-                + ".footer-content{padding:20px 16px !important;}"
-                + ".btn{display:block !important;text-align:center !important;}"
-                + ".info-table td,.items-table th,.items-table td{padding:10px 12px !important;}"
-                + "}"
-                + "</style></head>"
-                + "<body><div class=\"wrapper\">"
-                + "<table class=\"container\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" align=\"center\">"
-                + "<tr><td class=\"header\">" + logoHtml + "</td></tr>"
-                + "<tr><td class=\"body-content\">" + content + "</td></tr>"
-                + "<tr><td class=\"footer-content\">"
-                + "<p style=\"color:#9ca3af;font-size:12px;margin:0 0 4px;\">" + footerLine1 + "</p>"
-                + "<p style=\"color:#d1d5db;font-size:11px;margin:0;\">" + footerLine2 + "</p>"
-                + "</td></tr>"
-                + "</table>"
-                + "</div></body></html>";
+        return "<!DOCTYPE html><html lang=\"" + (tr ? "tr" : "en") + "\"><head><meta charset=\"UTF-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<style>@media only screen and (max-width:620px){"
+                + ".p{padding-left:20px !important;padding-right:20px !important;}"
+                + ".o{padding:0 !important;}.c{border-radius:0 !important;}}</style></head>"
+                + "<body style=\"margin:0;padding:0;background:#f4f6f8;\">"
+                + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" bgcolor=\"#f4f6f8\">"
+                + "<tr><td align=\"center\" class=\"o\" style=\"padding:32px 12px;\">"
+                + "<table role=\"presentation\" class=\"c\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" bgcolor=\"#ffffff\""
+                + " style=\"width:100%;max-width:600px;background:#ffffff;border-radius:14px;\">\n"
+                + "<tr><td class=\"p\" align=\"center\" style=\"padding:28px 40px 0;\"><a href=\"" + baseUrl + "\">"
+                + "<img src=\"" + backendUrl + "/logo.png\" width=\"44\" height=\"44\" alt=\"Vendora\" style=\"display:block;border:0;\">"
+                + "</a></td></tr>\n"
+                + "<tr><td class=\"p\" align=\"center\" style=\"padding:24px 40px 0;" + FONT + "\">"
+                + "<h1 style=\"margin:0;font-size:24px;line-height:31px;font-weight:700;color:" + INK + ";\">" + title + "</h1>"
+                + "<p style=\"margin:10px 0 0;font-size:15px;line-height:24px;color:" + MUTED + ";\">" + intro + "</p></td></tr>\n"
+                + Arrays.stream(sections).filter(s -> !s.isEmpty()).collect(Collectors.joining("\n"))
+                + "\n" + footer(tr)
+                + "\n</table></td></tr></table></body></html>";
     }
 
-    public String buildButton(String url, String text, String color) {
-        return "<div style=\"text-align:center;margin:28px 0;\">"
-                + "<a href=\"" + url + "\" class=\"btn\" style=\"background:" + color + ";\">"
-                + text + "</a>"
-                + "</div>";
+    private String footer(boolean tr) {
+        String instagram = instagramUrl.isBlank() ? "" : "<a href=\"" + instagramUrl + "\">"
+                + "<img src=\"" + backendUrl + "/instagram.png\" width=\"36\" height=\"36\" alt=\"Instagram\""
+                + " style=\"display:block;border:0;margin:0 auto 14px;\"></a>";
+        String contact = contactAddress.isBlank() ? "" : (tr ? "Sorunuz mu var? " : "Any questions? ")
+                + "<a href=\"mailto:" + contactAddress + "\" style=\"" + LINK + "\">" + contactAddress + "</a><br><br>";
+        return "<tr><td class=\"p\" style=\"padding:32px 40px 28px;\">" + TABLE
+                + "<tr><td align=\"center\" style=\"border-top:1px solid " + LINE + ";padding-top:22px;" + FONT
+                + "font-size:13px;line-height:21px;color:" + MUTED + ";\">" + instagram + contact
+                + (tr ? "Bu e-posta otomatik gönderildi, lütfen yanıtlamayın." : "This email was sent automatically, please do not reply.")
+                + "<br>&#169; 2026 Vendora</td></tr></table></td></tr>";
     }
 
-    public String buildDivider() {
-        return "<hr class=\"divider\" />";
+    // ─── sections of a page ───────────────────────────────────────────────────
+
+    public String button(String url, String text) {
+        return "<tr><td class=\"p\" style=\"padding:24px 40px 4px;\">" + TABLE
+                + "<tr><td align=\"center\" bgcolor=\"" + TEAL + "\" style=\"border-radius:10px;\">"
+                + "<a href=\"" + url + "\" style=\"display:block;padding:15px 20px;" + FONT
+                + "font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;\">" + text + "</a></td></tr></table></td></tr>";
     }
 
-    public String buildAlert(String text, String bgColor, String borderColor, String textColor) {
-        return "<div class=\"alert\" style=\"background:" + bgColor + ";border-left:4px solid "
-                + borderColor + ";color:" + textColor + ";\">"
-                + text
-                + "</div>";
+    public String section(String title, String body) {
+        return "<tr><td class=\"p\" style=\"padding:28px 40px 0;" + FONT + "\">"
+                + "<div style=\"font-size:16px;font-weight:700;color:" + INK + ";padding-bottom:4px;\">" + title + "</div>"
+                + body + "</td></tr>";
     }
 
-    public String buildInfoTable(String... rows) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("<table class=\"info-table\">");
-        for (String row : rows) sb.append(row);
-        sb.append("</table>");
-        return sb.toString();
+    public String note(String text) {
+        return "<tr><td class=\"p\" style=\"padding:24px 40px 0;" + FONT + "\">" + text(text) + "</td></tr>";
     }
 
-    public String buildInfoRow(String label, String value) {
-        return "<tr>"
-                + "<td style=\"color:#6b7280;font-weight:500;width:40%;\">" + label + "</td>"
-                + "<td style=\"color:#111827;font-weight:600;text-align:right;\">" + value + "</td>"
-                + "</tr>";
+    // ─── bodies of a section ──────────────────────────────────────────────────
+
+    public String text(String text) {
+        return "<div style=\"font-size:14px;line-height:22px;color:" + MUTED + ";padding-top:4px;\">" + text + "</div>";
+    }
+
+    public String row(String label, String value) {
+        String cell = FONT + "padding:6px 0;font-size:14px;";
+        return "<tr><td style=\"" + cell + "color:" + MUTED + ";\">" + label + "</td>"
+                + "<td align=\"right\" style=\"" + cell + "font-weight:600;color:" + INK + ";\">" + value + "</td></tr>";
+    }
+
+    public String link(String url) {
+        return "<a href=\"" + url + "\" style=\"" + LINK + "word-break:break-all;\">" + url + "</a>";
+    }
+
+    /**
+     * The full address of a stored product image, same rules as the web shop's {@code getImageUrl}: files of ours come
+     * from the backend, the category pictures of old rows are packed in the web app. Null when there is none.
+     */
+    public String imageUrl(String stored) {
+        if (stored == null || stored.isBlank()) return null;
+        if (stored.startsWith("http://") || stored.startsWith("https://")) return stored;
+        if (stored.startsWith("/uploads/")) return backendUrl + stored;
+        if (stored.startsWith("assets/")) return baseUrl + "/" + stored;
+        if (!stored.contains("/")) return backendUrl + "/uploads/" + stored;
+        return baseUrl + "/assets/images/" + stored;
     }
 
     public void send(String to, String subject, String html) {

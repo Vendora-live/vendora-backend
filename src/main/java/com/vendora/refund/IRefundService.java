@@ -1,5 +1,6 @@
 package com.vendora.refund;
 
+import com.vendora.refund.domain.RefundRequest;
 import com.vendora.refund.domain.RefundRequestStatus;
 import com.vendora.refund.dto.DtoRefundRequest;
 import com.vendora.refund.dto.DtoRejectRefundRequest;
@@ -24,6 +25,9 @@ public interface IRefundService {
     RestPageableEntity<DtoRefundResponse> getAllRefundRequests(RestPageableRequest request);
 
     long countByStoreIdAndStatus(Long storeId, RefundRequestStatus status);
+
+    /** Empty when the request no longer exists. */
+    Optional<RefundRequest> findEntityById(Long refundId);
 
     /** Empty when the request no longer exists. */
     Optional<Long> findBuyerId(Long refundId);
